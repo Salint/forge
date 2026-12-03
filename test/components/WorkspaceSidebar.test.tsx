@@ -82,6 +82,10 @@ describe('WorkspaceSidebar', () => {
 		expect(onOpenWorkspace).toHaveBeenCalled()
 		expect(onExportWorkspace).toHaveBeenCalled()
 		expect(onCloseWorkspace).toHaveBeenCalled()
+
+		const githubLink = screen.getByRole('link', { name: 'View Forge on GitHub' })
+		expect(githubLink).toHaveAttribute('href', 'https://github.com/Salint/forge')
+		expect(githubLink).toHaveAttribute('target', '_blank')
 	})
 
 	it('renders save status variants accurately', () => {

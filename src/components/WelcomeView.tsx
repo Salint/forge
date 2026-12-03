@@ -1,5 +1,6 @@
 import { FolderOpen, History, Layers, Plus, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { GitHubLink } from './GitHubLink'
 
 interface WelcomeViewProps {
 	isSupported: boolean
@@ -37,14 +38,17 @@ export function WelcomeView({
 			/>
 
 			<div className="relative w-full max-w-lg rounded-2xl border border-zinc-800/90 bg-zinc-900/60 p-8 shadow-2xl backdrop-blur-sm">
-				<div className="flex items-center gap-3">
-					<div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
-						<Layers className="h-5 w-5" />
+				<div className="flex items-center justify-between gap-3">
+					<div className="flex items-center gap-3">
+						<div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
+							<Layers className="h-5 w-5" />
+						</div>
+						<div>
+							<h1 className="text-xl font-semibold tracking-tight text-zinc-50">Forge</h1>
+							<p className="text-xs text-zinc-400">Local-first project workspaces</p>
+						</div>
 					</div>
-					<div>
-						<h1 className="text-xl font-semibold tracking-tight text-zinc-50">Forge</h1>
-						<p className="text-xs text-zinc-400">Local-first project workspaces</p>
-					</div>
+					<GitHubLink />
 				</div>
 
 				<p className="mt-5 text-sm leading-relaxed text-zinc-400">

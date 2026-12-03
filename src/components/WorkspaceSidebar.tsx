@@ -13,6 +13,7 @@ import {
 import { useState, type FormEvent } from 'react'
 import type { SaveStatus } from '../hooks/useWorkspaceFile'
 import type { Workspace } from '../types/workspace'
+import { GitHubLink } from './GitHubLink'
 import { InlineText } from './InlineText'
 
 interface WorkspaceSidebarProps {
@@ -301,6 +302,10 @@ export function WorkspaceSidebar({
 					<LogOut className="h-3.5 w-3.5" />
 					Close workspace
 				</button>
+				<div className="flex items-center justify-between px-2.5 pt-1 text-[11px] text-zinc-500">
+					<span>Open source on GitHub</span>
+					<GitHubLink />
+				</div>
 			</div>
 		</aside>
 	)

@@ -20,6 +20,11 @@ describe('WelcomeView', () => {
 			/>,
 		)
 
+		const githubLink = screen.getByRole('link', { name: 'View Forge on GitHub' })
+		expect(githubLink).toHaveAttribute('href', 'https://github.com/Salint/forge')
+		expect(githubLink).toHaveAttribute('target', '_blank')
+		expect(githubLink).toHaveAttribute('rel', 'noreferrer noopener')
+
 		await user.click(screen.getByRole('button', { name: /Open \.forge\.json Workspace/i }))
 		expect(onOpenWorkspace).toHaveBeenCalledTimes(1)
 
