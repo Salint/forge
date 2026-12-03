@@ -1,27 +1,28 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: dark;
+	color-scheme: dark;
+	tab-size: 4;
 }
 
 * {
-  scrollbar-width: thin;
-  scrollbar-color: rgb(63 63 70) transparent;
+	scrollbar-width: thin;
+	scrollbar-color: rgb(63 63 70) transparent;
 }
 
 .drag-handle {
-  -webkit-user-select: none;
-  user-select: none;
-  touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+	touch-action: none;
 }
 
 dialog:modal {
-  overscroll-behavior: contain;
+	overscroll-behavior: contain;
 }
 
 dialog::backdrop {
-  overflow: hidden;
-  overscroll-behavior: contain;
-  background-color: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(3px);
+	overflow: hidden;
+	overscroll-behavior: contain;
+	background-color: rgba(0, 0, 0, 0.65);
+	backdrop-filter: blur(3px);
 }
