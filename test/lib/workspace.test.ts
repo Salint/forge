@@ -23,6 +23,8 @@ import {
 	renameWorkspace,
 	reorderColumn,
 	serializeWorkspace,
+	setProjectIcon,
+	setWorkspaceIcon,
 	touchWorkspace,
 	updateTicket,
 } from '../../src/lib/workspace'
@@ -358,5 +360,46 @@ describe('workspace mutations', () => {
 
 		const deleted = deleteTicket(movedAcross, 'p1', 'c1', 't1')
 		expect(deleted.projects[0].columns[0].tickets.map((t) => t.id)).toEqual(['t3'])
+	})
+
+	it('sets, round-trips, and validates embedded binary icons on workspaces and projects', () => {
+		const icon = { mimeType: 'image/webp' as const, data: 'UklGRg==' }
+		const ws = makeWorkspace()
+		const projId = ws.projects[0].id
+
+		const withWsIcon = setWorkspaceIcon(ws, icon)
+		expect(withWsIcon.icon).toEqual(icon)
+		expect(setWorkspaceIcon(withWsIcon, { ...icon })).toBe(withWsIcon)
+
+		const withProjIcon = setProjectIcon(withWsIcon, projId, {
+			mimeType: 'image/png',
+			data: 'iVBORw0KGgo=',
+		})
+		expect(withProjIcon.projects[0].icon).toEqual({
+			mimeType: 'image/png',
+			data: 'iVBORw0KGgo=',
+		})
+		expect(
+			setProjectIcon(withProjIcon, projId, { mimeType: 'image/png', data: 'iVBORw0KGgo=' }),
+		).toBe(withProjIcon)
+
+		const roundTripped = parseWorkspaceJson(serializeWorkspace(withProjIcon))
+		expect(roundTripped).toEqual(withProjIcon)
+
+		// Clears back to null
+		expect(setWorkspaceIcon(roundTripped, null).icon).toBeNull()
+		expect(setProjectIcon(roundTripped, projId, null).projects[0].icon).toBeNull()
+
+		// Rejects invalid mimeType and invalid base64
+		expect(() =>
+			parseWorkspaceJson(
+				JSON.stringify({ ...ws, icon: { mimeType: 'image/jpeg', data: 'AQID' } }),
+			),
+		).toThrow(/mimeType/i)
+		expect(() =>
+			parseWorkspaceJson(
+				JSON.stringify({ ...ws, icon: { mimeType: 'image/webp', data: 'not valid base64!' } }),
+			),
+		).toThrow(/base64/i)
 	})
 })

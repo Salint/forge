@@ -12,7 +12,8 @@ import {
 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import type { SaveStatus } from '../hooks/useWorkspaceFile'
-import type { Workspace } from '../types/workspace'
+import type { EmbeddedIcon, Workspace } from '../types/workspace'
+import { EntityIcon } from './EntityIcon'
 import { GitHubLink } from './GitHubLink'
 import { InlineText } from './InlineText'
 
@@ -25,12 +26,15 @@ interface WorkspaceSidebarProps {
 	isSupported: boolean
 	onSelectProject: (projectId: string) => void
 	onRenameWorkspace: (name: string) => void
+	onSetWorkspaceIcon?: (icon: EmbeddedIcon | null) => void
 	onAddProject: (name: string) => void
 	onRenameProject: (projectId: string, name: string) => void
+	onSetProjectIcon?: (projectId: string, icon: EmbeddedIcon | null) => void
 	onDeleteProject: (projectId: string) => void
 	onOpenWorkspace: () => void
 	onExportWorkspace: () => void
 	onCloseWorkspace: () => void
+	onIconError?: (message: string) => void
 	onCloseMobile?: () => void
 }
 
@@ -64,12 +68,15 @@ export function WorkspaceSidebar({
 	isSupported,
 	onSelectProject,
 	onRenameWorkspace,
+	onSetWorkspaceIcon,
 	onAddProject,
 	onRenameProject,
+	onSetProjectIcon,
 	onDeleteProject,
 	onOpenWorkspace,
 	onExportWorkspace,
 	onCloseWorkspace,
+	onIconError,
 	onCloseMobile,
 }: WorkspaceSidebarProps) {
 	const [addingProject, setAddingProject] = useState(false)
@@ -93,10 +100,16 @@ export function WorkspaceSidebar({
 	return (
 		<aside className="flex h-full w-64 shrink-0 flex-col border-r border-zinc-800/80 bg-zinc-950 text-zinc-100">
 			<div className="border-b border-zinc-800/80 px-3.5 py-3.5">
-				<div className="flex items-center gap-2">
-					<div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
-						<Layers className="h-3.5 w-3.5" />
-					</div>
+				<div className="flex items-center gap-2.5">
+					<EntityIcon
+						icon={workspace.icon}
+						fallback={<Layers className="h-4 w-4" />}
+						label="workspace"
+						size="md"
+						editable={Boolean(onSetWorkspaceIcon)}
+						onChangeIcon={onSetWorkspaceIcon}
+						onError={onIconError}
+					/>
 					<div className="min-w-0 flex-1">
 						<InlineText
 							value={workspace.name}
@@ -177,16 +190,30 @@ export function WorkspaceSidebar({
 							return (
 								<li
 									key={project.id}
-									className={`group flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm transition ${
+									className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition ${
 										isActive
 											? 'bg-zinc-800/80 text-zinc-100'
 											: 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
 									}`}
 								>
-									<FolderKanban
-										className={`h-3.5 w-3.5 shrink-0 ${
-											isActive ? 'text-indigo-400' : 'text-zinc-500'
-										}`}
+									<EntityIcon
+										icon={project.icon}
+										fallback={
+											<FolderKanban
+												className={`h-3.5 w-3.5 ${
+													isActive ? 'text-indigo-400' : 'text-zinc-500'
+												}`}
+											/>
+										}
+										label={`project ${project.name}`}
+										size="sm"
+										editable={Boolean(onSetProjectIcon)}
+										onChangeIcon={
+											onSetProjectIcon
+												? (icon) => onSetProjectIcon(project.id, icon)
+												: undefined
+										}
+										onError={onIconError}
 									/>
 
 									{isRenaming ? (

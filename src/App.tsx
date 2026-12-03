@@ -17,6 +17,8 @@ import {
 	renameProject,
 	renameWorkspace,
 	reorderColumn,
+	setProjectIcon,
+	setWorkspaceIcon,
 	updateTicket,
 } from './lib/workspace'
 
@@ -35,6 +37,7 @@ export function App() {
 		resumeLastWorkspace,
 		dismissLastWorkspace,
 		dismissError,
+		reportError,
 		importWorkspaceFile,
 		exportWorkspaceFile,
 		updateWorkspace,
@@ -135,59 +138,57 @@ export function App() {
 				/>
 			) : (
 				<div className="relative flex min-h-0 flex-1 overflow-hidden">
-					<div className="hidden md:flex">
-						<WorkspaceSidebar
-							workspace={workspace}
-							activeProjectId={activeProject?.id ?? null}
-							fileName={fileName}
-							hasFileHandle={hasFileHandle}
-							saveStatus={saveStatus}
-							isSupported={isSupported}
-							onSelectProject={setSelectedProjectId}
-							onRenameWorkspace={(name) => updateWorkspace((prev) => renameWorkspace(prev, name))}
-							onAddProject={handleAddProject}
-							onRenameProject={(projectId, name) =>
-								updateWorkspace((prev) => renameProject(prev, projectId, name))
-							}
-							onDeleteProject={handleDeleteProject}
-							onOpenWorkspace={handleOpenWorkspaceTrigger}
-							onExportWorkspace={exportWorkspaceFile}
-							onCloseWorkspace={() => void handleCloseWorkspace()}
-						/>
-					</div>
+					{(() => {
+						const sidebarProps = {
+							workspace,
+							activeProjectId: activeProject?.id ?? null,
+							fileName,
+							hasFileHandle,
+							saveStatus,
+							isSupported,
+							onSelectProject: setSelectedProjectId,
+							onRenameWorkspace: (name: string) =>
+								updateWorkspace((prev) => renameWorkspace(prev, name)),
+							onSetWorkspaceIcon: (icon: Parameters<typeof setWorkspaceIcon>[1]) =>
+								updateWorkspace((prev) => setWorkspaceIcon(prev, icon)),
+							onAddProject: handleAddProject,
+							onRenameProject: (projectId: string, name: string) =>
+								updateWorkspace((prev) => renameProject(prev, projectId, name)),
+							onSetProjectIcon: (
+								projectId: string,
+								icon: Parameters<typeof setProjectIcon>[2],
+							) => updateWorkspace((prev) => setProjectIcon(prev, projectId, icon)),
+							onDeleteProject: handleDeleteProject,
+							onOpenWorkspace: handleOpenWorkspaceTrigger,
+							onExportWorkspace: exportWorkspaceFile,
+							onCloseWorkspace: () => void handleCloseWorkspace(),
+							onIconError: reportError,
+						}
 
-					{mobileSidebarOpen && (
-						<div className="fixed inset-0 z-40 flex md:hidden">
-							<div
-								aria-hidden="true"
-								onClick={() => setMobileSidebarOpen(false)}
-								className="fixed inset-0 bg-black/60 backdrop-blur-xs"
-							/>
-							<div className="relative z-50 flex h-full">
-								<WorkspaceSidebar
-									workspace={workspace}
-									activeProjectId={activeProject?.id ?? null}
-									fileName={fileName}
-									hasFileHandle={hasFileHandle}
-									saveStatus={saveStatus}
-									isSupported={isSupported}
-									onSelectProject={setSelectedProjectId}
-									onRenameWorkspace={(name) =>
-										updateWorkspace((prev) => renameWorkspace(prev, name))
-									}
-									onAddProject={handleAddProject}
-									onRenameProject={(projectId, name) =>
-										updateWorkspace((prev) => renameProject(prev, projectId, name))
-									}
-									onDeleteProject={handleDeleteProject}
-									onOpenWorkspace={handleOpenWorkspaceTrigger}
-									onExportWorkspace={exportWorkspaceFile}
-									onCloseWorkspace={() => void handleCloseWorkspace()}
-									onCloseMobile={() => setMobileSidebarOpen(false)}
-								/>
-							</div>
-						</div>
-					)}
+						return (
+							<>
+								<div className="hidden md:flex">
+									<WorkspaceSidebar {...sidebarProps} />
+								</div>
+
+								{mobileSidebarOpen && (
+									<div className="fixed inset-0 z-40 flex md:hidden">
+										<div
+											aria-hidden="true"
+											onClick={() => setMobileSidebarOpen(false)}
+											className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+										/>
+										<div className="relative z-50 flex h-full">
+											<WorkspaceSidebar
+												{...sidebarProps}
+												onCloseMobile={() => setMobileSidebarOpen(false)}
+											/>
+										</div>
+									</div>
+								)}
+							</>
+						)
+					})()}
 
 					<KanbanBoard
 						key={activeProject?.id ?? 'none'}
@@ -198,6 +199,10 @@ export function App() {
 						onRenameProject={(projectId, name) =>
 							updateWorkspace((prev) => renameProject(prev, projectId, name))
 						}
+						onSetProjectIcon={(projectId, icon) =>
+							updateWorkspace((prev) => setProjectIcon(prev, projectId, icon))
+						}
+						onIconError={reportError}
 						onAddColumn={(projectId, title) =>
 							updateWorkspace((prev) => addColumn(prev, projectId, title))
 						}

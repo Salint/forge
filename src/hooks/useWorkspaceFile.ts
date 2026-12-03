@@ -243,6 +243,10 @@ export function useWorkspaceFile() {
 		setError(null)
 	}, [])
 
+	const reportError = useCallback((message: string) => {
+		setError(message)
+	}, [])
+
 	const importWorkspaceFile = useCallback(
 		async (file: File) => {
 			setError(null)
@@ -384,6 +388,7 @@ export function useWorkspaceFile() {
 		resumeLastWorkspace,
 		dismissLastWorkspace,
 		dismissError,
+		reportError,
 		importWorkspaceFile,
 		exportWorkspaceFile,
 		updateWorkspace,

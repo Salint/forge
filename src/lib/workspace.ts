@@ -1,8 +1,11 @@
 import {
 	DEFAULT_COLUMN_TITLES,
+	ICON_MIME_TYPES,
 	TICKET_IMPORTANCE_LEVELS,
 	WORKSPACE_SCHEMA_VERSION,
 	type Column,
+	type EmbeddedIcon,
+	type IconMimeType,
 	type Project,
 	type Subtask,
 	type Ticket,
@@ -116,6 +119,7 @@ export function createProject(name: string): Project {
 	return {
 		id: crypto.randomUUID(),
 		name: trimmed,
+		icon: null,
 		createdAt: nowIso(),
 		columns: DEFAULT_COLUMN_TITLES.map((title) => createColumn(title)),
 	}
@@ -132,6 +136,7 @@ export function createWorkspace(name: string): Workspace {
 		schemaVersion: WORKSPACE_SCHEMA_VERSION,
 		id: crypto.randomUUID(),
 		name: trimmed,
+		icon: null,
 		createdAt: timestamp,
 		updatedAt: timestamp,
 		projects: [],
@@ -323,6 +328,38 @@ function parseColumn(raw: unknown, path: string): Column {
 	}
 }
 
+const BASE64_DATA_RE = /^[A-Za-z0-9+/]+={0,2}$/
+const MAX_EMBEDDED_ICON_BASE64_LENGTH = 512_000
+
+function parseEmbeddedIcon(value: unknown, path: string): EmbeddedIcon | null {
+	if (value === undefined || value === null) {
+		return null
+	}
+	if (!isRecord(value)) {
+		throw new Error(`Invalid workspace file: ${path}.icon must be an object or null.`)
+	}
+	if (
+		typeof value.mimeType !== 'string' ||
+		!(ICON_MIME_TYPES as readonly string[]).includes(value.mimeType)
+	) {
+		throw new Error(
+			`Invalid workspace file: ${path}.icon.mimeType must be one of ${ICON_MIME_TYPES.join(', ')}.`,
+		)
+	}
+	if (
+		typeof value.data !== 'string' ||
+		value.data.length === 0 ||
+		value.data.length > MAX_EMBEDDED_ICON_BASE64_LENGTH ||
+		!BASE64_DATA_RE.test(value.data)
+	) {
+		throw new Error(`Invalid workspace file: ${path}.icon.data must be valid base64 image data.`)
+	}
+	return {
+		mimeType: value.mimeType as IconMimeType,
+		data: value.data,
+	}
+}
+
 function parseProject(raw: unknown, path: string): Project {
 	if (!isRecord(raw)) {
 		throw new Error(`Invalid workspace file: ${path} must be an object.`)
@@ -335,6 +372,7 @@ function parseProject(raw: unknown, path: string): Project {
 	return {
 		id: assertNonEmptyString(raw.id, `${path}.id`),
 		name: assertNonEmptyString(raw.name, `${path}.name`),
+		icon: parseEmbeddedIcon(raw.icon, path),
 		createdAt: assertNonEmptyString(raw.createdAt, `${path}.createdAt`),
 		columns: raw.columns.map((column, index) => parseColumn(column, `${path}.columns[${index}]`)),
 	}
@@ -366,6 +404,7 @@ export function parseWorkspaceJson(rawText: string): Workspace {
 		schemaVersion: WORKSPACE_SCHEMA_VERSION,
 		id: assertNonEmptyString(parsed.id, 'id'),
 		name: assertNonEmptyString(parsed.name, 'name'),
+		icon: parseEmbeddedIcon(parsed.icon, 'workspace'),
 		createdAt: assertNonEmptyString(parsed.createdAt, 'createdAt'),
 		updatedAt: assertNonEmptyString(parsed.updatedAt, 'updatedAt'),
 		projects: parsed.projects.map((project, index) => parseProject(project, `projects[${index}]`)),
@@ -415,12 +454,29 @@ function mapColumn(
 	return { ...project, columns: nextColumns }
 }
 
+function iconsEqual(a: EmbeddedIcon | null, b: EmbeddedIcon | null): boolean {
+	if (a === b) {
+		return true
+	}
+	if (!a || !b) {
+		return false
+	}
+	return a.mimeType === b.mimeType && a.data === b.data
+}
+
 export function renameWorkspace(workspace: Workspace, name: string): Workspace {
 	const trimmed = name.trim()
 	if (!trimmed || trimmed === workspace.name) {
 		return workspace
 	}
 	return { ...workspace, name: trimmed }
+}
+
+export function setWorkspaceIcon(workspace: Workspace, icon: EmbeddedIcon | null): Workspace {
+	if (iconsEqual(workspace.icon, icon)) {
+		return workspace
+	}
+	return { ...workspace, icon }
 }
 
 export function addProject(workspace: Workspace, project: Project): Workspace {
@@ -437,6 +493,16 @@ export function renameProject(workspace: Workspace, projectId: string, name: str
 	}
 	return mapProject(workspace, projectId, (project) =>
 		project.name === trimmed ? project : { ...project, name: trimmed },
+	)
+}
+
+export function setProjectIcon(
+	workspace: Workspace,
+	projectId: string,
+	icon: EmbeddedIcon | null,
+): Workspace {
+	return mapProject(workspace, projectId, (project) =>
+		iconsEqual(project.icon, icon) ? project : { ...project, icon },
 	)
 }
 

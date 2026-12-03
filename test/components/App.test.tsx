@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../src/App'
+import * as iconLib from '../../src/lib/icon'
 import { clearLastWorkspaceHandle, saveLastWorkspaceHandle } from '../../src/lib/recent-handle'
 import { serializeWorkspace } from '../../src/lib/workspace'
 import { makeColumn, makeMockFileHandle, makeProject, makeTicket, makeWorkspace } from '../factories'
@@ -87,6 +88,25 @@ describe('App integration', () => {
 		await user.click(screen.getByRole('button', { name: 'Add column' }))
 		await user.type(screen.getByPlaceholderText('Column title…'), 'QA{Enter}')
 		await user.click(screen.getByRole('button', { name: 'Delete column QA' }))
+
+		// Upload workspace and project icons
+		vi.spyOn(iconLib, 'processIconFile').mockResolvedValue({
+			mimeType: 'image/webp',
+			data: 'AQID',
+		})
+		fireEvent.change(screen.getByLabelText('workspace icon file'), {
+			target: { files: [new File([new Uint8Array([1, 2])], 'ws.png', { type: 'image/png' })] },
+		})
+		await waitFor(() => {
+			expect(screen.getByRole('img', { name: 'workspace icon' })).toBeInTheDocument()
+		})
+
+		fireEvent.change(screen.getAllByLabelText('project Launch icon file')[0], {
+			target: { files: [new File([new Uint8Array([3, 4])], 'proj.png', { type: 'image/png' })] },
+		})
+		await waitFor(() => {
+			expect(screen.getAllByRole('img', { name: 'project Launch icon' })).toHaveLength(2)
+		})
 
 		await user.click(screen.getByRole('button', { name: /Export \.forge\.json/i }))
 		expect(clickSpy).toHaveBeenCalled()

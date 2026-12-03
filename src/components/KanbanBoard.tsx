@@ -2,6 +2,7 @@ import {
 	AlignLeft,
 	Calendar,
 	Check,
+	FolderKanban,
 	FolderPlus,
 	GripVertical,
 	Link2,
@@ -18,7 +19,8 @@ import { IMPORTANCE_META } from '../lib/importance'
 import { getLabelBadgeClass } from '../lib/labels'
 import { getChecklistProgress } from '../lib/markdown'
 import { getProjectLabels, type TicketPatch } from '../lib/workspace'
-import type { Project } from '../types/workspace'
+import type { EmbeddedIcon, Project } from '../types/workspace'
+import { EntityIcon } from './EntityIcon'
 import { InlineText } from './InlineText'
 import { TicketDetailsModal } from './TicketDetailsModal'
 
@@ -39,6 +41,8 @@ interface KanbanBoardProps {
 	onOpenMobileSidebar: () => void
 	onCreateProject: (name: string) => void
 	onRenameProject: (projectId: string, name: string) => void
+	onSetProjectIcon?: (projectId: string, icon: EmbeddedIcon | null) => void
+	onIconError?: (message: string) => void
 	onAddColumn: (projectId: string, title: string) => void
 	onRenameColumn: (projectId: string, columnId: string, title: string) => void
 	onDeleteColumn: (projectId: string, columnId: string) => void
@@ -75,6 +79,8 @@ export function KanbanBoard({
 	onOpenMobileSidebar,
 	onCreateProject,
 	onRenameProject,
+	onSetProjectIcon,
+	onIconError,
 	onAddColumn,
 	onRenameColumn,
 	onDeleteColumn,
@@ -416,7 +422,7 @@ export function KanbanBoard({
 				{liveAnnouncement}
 			</div>
 
-			<header className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-zinc-800/80 px-5">
+			<header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-zinc-800/80 px-5">
 				<div className="flex min-w-0 items-center gap-2.5">
 					<button
 						type="button"
@@ -426,6 +432,20 @@ export function KanbanBoard({
 					>
 						<Menu className="h-4 w-4" />
 					</button>
+
+					<EntityIcon
+						icon={project.icon}
+						fallback={<FolderKanban className="h-4 w-4" />}
+						label={`project ${project.name}`}
+						size="md"
+						editable={Boolean(onSetProjectIcon)}
+						onChangeIcon={
+							onSetProjectIcon
+								? (icon) => onSetProjectIcon(project.id, icon)
+								: undefined
+						}
+						onError={onIconError}
+					/>
 
 					<InlineText
 						value={project.name}

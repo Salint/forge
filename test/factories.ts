@@ -32,6 +32,7 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
 	return {
 		id: overrides.id ?? 'proj-1',
 		name: overrides.name ?? 'Core App',
+		icon: overrides.icon ?? null,
 		createdAt: overrides.createdAt ?? DEFAULT_TS,
 		columns: overrides.columns ?? [
 			makeColumn({ id: 'col-todo', title: 'Todo' }),
@@ -46,6 +47,7 @@ export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 		schemaVersion: WORKSPACE_SCHEMA_VERSION,
 		id: overrides.id ?? 'ws-1',
 		name: overrides.name ?? 'Personal',
+		icon: overrides.icon ?? null,
 		createdAt: overrides.createdAt ?? DEFAULT_TS,
 		updatedAt: overrides.updatedAt ?? DEFAULT_TS,
 		projects: overrides.projects ?? [makeProject()],

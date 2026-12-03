@@ -6,6 +6,15 @@ export const TICKET_IMPORTANCE_LEVELS = ['none', 'low', 'medium', 'high', 'urgen
 
 export type TicketImportance = (typeof TICKET_IMPORTANCE_LEVELS)[number]
 
+export const ICON_MIME_TYPES = ['image/webp', 'image/png'] as const
+
+export type IconMimeType = (typeof ICON_MIME_TYPES)[number]
+
+export interface EmbeddedIcon {
+	mimeType: IconMimeType
+	data: string
+}
+
 export interface Subtask {
 	id: string
 	title: string
@@ -48,6 +57,7 @@ export interface Column {
 export interface Project {
 	id: string
 	name: string
+	icon: EmbeddedIcon | null
 	createdAt: string
 	columns: Column[]
 }
@@ -56,6 +66,7 @@ export interface Workspace {
 	schemaVersion: typeof WORKSPACE_SCHEMA_VERSION
 	id: string
 	name: string
+	icon: EmbeddedIcon | null
 	createdAt: string
 	updatedAt: string
 	projects: Project[]
