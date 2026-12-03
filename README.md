@@ -1,8 +1,8 @@
 # Forge
 
-A local-first, keyboard-driven personal issue and project tracker.
+A local-first, keyboard-driven personal project tracker.
 
-Projects are stored directly on disk as `.forge.json` files using the browser File System Access API—no backend, no account, and no hidden browser database.
+Workspaces are stored directly on disk as `.forge.json` files using the browser File System Access API—no backend, no account, and no hidden browser database. Each workspace holds multiple projects with customizable Kanban columns and lightweight title-only tickets.
 
 ## Development
 
