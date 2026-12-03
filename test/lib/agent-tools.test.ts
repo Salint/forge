@@ -187,7 +187,36 @@ describe('agent-tools', () => {
 		const ws = createSampleWorkspace()
 		const prompt = buildAgentSystemPrompt(ws, 'proj-1')
 		expect(prompt).toContain('Current workspace: "Acme"')
+		expect(prompt).toContain('Active project: "Core App" [id=proj-1]')
 		expect(prompt).toContain('Core App [id=proj-1] (active)')
 		expect(prompt).toContain('Marketing [id=proj-2]')
+	})
+
+	it('resolves workspace-name or "active" projectId aliases and returns clear errors when projects are missing', () => {
+		const ws = createSampleWorkspace()
+
+		const viaWorkspaceName = executeAgentTool(ws, 'proj-1', 'create_ticket', {
+			projectId: 'Acme',
+			title: 'Fallback from workspace name',
+		})
+		expect(viaWorkspaceName.result.created).toBe(true)
+
+		const viaActiveAlias = executeAgentTool(ws, 'proj-1', 'create_ticket', {
+			projectId: 'active',
+			title: 'Fallback from active alias',
+		})
+		expect(viaActiveAlias.result.created).toBe(true)
+
+		const emptyWs = makeWorkspace({ id: 'ws-empty', name: 'TwoAxis', projects: [] })
+		const missingProjError = executeAgentTool(emptyWs, null, 'create_ticket', {
+			title: 'Launch task',
+		})
+		expect(missingProjError.result.error).toMatch(/Call create_project first/i)
+
+		const unknownProjError = executeAgentTool(ws, 'proj-1', 'create_ticket', {
+			projectId: 'Nope',
+			title: 'Launch task',
+		})
+		expect(unknownProjError.result.error).toMatch(/Available projects:.*Core App/i)
 	})
 })

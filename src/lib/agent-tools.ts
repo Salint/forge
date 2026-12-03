@@ -348,23 +348,60 @@ function resolveProject(
 	projectIdOrName: string | undefined,
 	activeProjectId: string | null,
 ): Project | null {
+	const activeFallback =
+		(activeProjectId
+			? workspace.projects.find((p) => p.id === activeProjectId)
+			: undefined) ??
+		workspace.projects[0] ??
+		null
+
 	if (projectIdOrName) {
 		const byId = workspace.projects.find((p) => p.id === projectIdOrName)
 		if (byId) {
 			return byId
 		}
 		const lower = projectIdOrName.toLowerCase()
-		return workspace.projects.find((p) => p.name.toLowerCase() === lower) ?? null
+		const byName = workspace.projects.find((p) => p.name.toLowerCase() === lower)
+		if (byName) {
+			return byName
+		}
+		if (
+			lower === 'active' ||
+			lower === 'current' ||
+			lower === 'default' ||
+			lower === workspace.name.toLowerCase()
+		) {
+			return activeFallback
+		}
+		return null
 	}
 
-	if (activeProjectId) {
-		const active = workspace.projects.find((p) => p.id === activeProjectId)
-		if (active) {
-			return active
+	return activeFallback
+}
+
+function resolveProjectOrError(
+	workspace: Workspace,
+	projectIdOrName: string | undefined,
+	activeProjectId: string | null,
+): { project: Project; error?: undefined } | { project?: undefined; error: string } {
+	if (workspace.projects.length === 0) {
+		return {
+			error: 'No projects exist in this workspace yet. Call create_project first before adding columns or tickets.',
 		}
 	}
 
-	return workspace.projects[0] ?? null
+	const project = resolveProject(workspace, projectIdOrName, activeProjectId)
+	if (project) {
+		return { project }
+	}
+
+	const active = resolveProject(workspace, undefined, activeProjectId)
+	const available = workspace.projects.map((p) => `"${p.name}" (id=${p.id})`).join(', ')
+	return {
+		error: `Project "${projectIdOrName ?? ''}" not found. Available projects: ${available}.${
+			active ? ` Active project is "${active.name}" — omit projectId to target it.` : ''
+		}`,
+	}
 }
 
 function resolveColumn(project: Project, columnIdOrTitle: string | undefined): Column | null {
@@ -585,12 +622,16 @@ export function executeAgentTool(
 		}
 
 		case 'create_column': {
-			const project = resolveProject(workspace, asString(args.projectId), activeProjectId)
+			const resolved = resolveProjectOrError(workspace, asString(args.projectId), activeProjectId)
+			if (!resolved.project) {
+				return { nextWorkspace: workspace, result: { error: resolved.error } }
+			}
+			const project = resolved.project
 			const title = asString(args.title)
-			if (!project || !title) {
+			if (!title) {
 				return {
 					nextWorkspace: workspace,
-					result: { error: 'Target project and column title are required.' },
+					result: { error: 'Column title is required.' },
 				}
 			}
 			const nextWorkspace = addColumn(workspace, project.id, title)
@@ -641,14 +682,21 @@ export function executeAgentTool(
 		}
 
 		case 'create_ticket': {
-			const project = resolveProject(workspace, asString(args.projectId), activeProjectId)
 			const title = asString(args.title)
-			if (!project || !title) {
+			if (!title) {
 				return {
 					nextWorkspace: workspace,
-					result: { error: 'Active project and ticket title are required.' },
+					result: { error: 'A non-empty ticket "title" argument is required.' },
 				}
 			}
+			const resolved = resolveProjectOrError(workspace, asString(args.projectId), activeProjectId)
+			if (!resolved.project) {
+				return {
+					nextWorkspace: workspace,
+					result: { error: resolved.error },
+				}
+			}
+			const project = resolved.project
 			const column = resolveColumn(project, asString(args.column))
 			if (!column) {
 				return {
@@ -932,9 +980,14 @@ export function buildAgentSystemPrompt(
 		'You are Forge Assistant, a concise local AI project manager embedded inside Forge.',
 		'Use the provided tools to inspect and update the user’s workspace, projects, Kanban columns, and tickets.',
 		'When asked about tickets or board state, call get_workspace_overview or list_tickets first rather than guessing.',
+		'Omit projectId when targeting the active project (never pass the workspace name as projectId).',
+		'If the workspace has no projects yet, call create_project first before calling create_ticket or create_column.',
 		'Confirm what you changed clearly and concisely after executing tools.',
 		'',
-		`Current workspace: "${workspace.name}"`,
+		`Current workspace: "${workspace.name}" (workspace name, NOT a project ID)`,
+		activeProject
+			? `Active project: "${activeProject.name}" [id=${activeProject.id}]`
+			: 'Active project: none (no projects created yet)',
 		'Projects:',
 		projectList,
 	].join('\n')

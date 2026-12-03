@@ -351,13 +351,30 @@ export async function streamOllamaChat({
 		if (Array.isArray(chunk.message?.tool_calls)) {
 			for (const call of chunk.message.tool_calls) {
 				if (typeof call.function?.name === 'string' && call.function.name.trim()) {
-					toolCalls.push({
-						function: {
-							index: call.function.index,
-							name: call.function.name.trim(),
-							arguments: parseToolArguments(call.function.arguments),
-						},
-					})
+					const name = call.function.name.trim()
+					const parsedArgs = parseToolArguments(call.function.arguments)
+					const callIndex = call.function.index
+					const existing =
+						typeof callIndex === 'number'
+							? toolCalls.find(
+									(item) =>
+										item.function.index === callIndex &&
+										item.function.name === name &&
+										Object.keys(item.function.arguments).length === 0,
+								)
+							: undefined
+
+					if (existing && Object.keys(parsedArgs).length > 0) {
+						existing.function.arguments = parsedArgs
+					} else {
+						toolCalls.push({
+							function: {
+								index: callIndex,
+								name,
+								arguments: parsedArgs,
+							},
+						})
+					}
 				}
 			}
 		}
