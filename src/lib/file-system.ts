@@ -23,6 +23,41 @@ interface FileSystemPickerWindow extends Window {
   showSaveFilePicker?: (options?: SaveFilePickerOptions) => Promise<FileSystemFileHandle>
 }
 
+interface PermissionDescriptor {
+  mode?: 'read' | 'readwrite'
+}
+
+interface PermissionedFileHandle extends FileSystemFileHandle {
+  queryPermission?: (descriptor?: PermissionDescriptor) => Promise<PermissionState>
+  requestPermission?: (descriptor?: PermissionDescriptor) => Promise<PermissionState>
+}
+
+export type OpenHandleResult =
+  | {
+      status: 'opened'
+      workspace: Workspace
+      handle: FileSystemFileHandle
+      fileName: string
+    }
+  | {
+      status: 'needs_permission'
+      handle: FileSystemFileHandle
+      fileName: string
+    }
+  | {
+      status: 'not_found'
+      fileName: string
+    }
+  | {
+      status: 'permission_denied'
+      fileName: string
+    }
+  | {
+      status: 'invalid'
+      fileName: string
+      message: string
+    }
+
 const FORGE_FILE_TYPES: FilePickerAcceptType[] = [
   {
     description: 'Forge Workspace (.forge.json)',
@@ -160,4 +195,64 @@ export function downloadWorkspaceFile(workspace: Workspace, fileName?: string): 
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+export async function openWorkspaceFromHandle(
+  handle: FileSystemFileHandle,
+  options?: { requestPermission?: boolean },
+): Promise<OpenHandleResult> {
+  const permissioned = handle as PermissionedFileHandle
+  const descriptor: PermissionDescriptor = { mode: 'readwrite' }
+
+  let permission: PermissionState =
+    typeof permissioned.queryPermission === 'function'
+      ? await permissioned.queryPermission(descriptor)
+      : 'granted'
+
+  if (permission !== 'granted') {
+    if (!options?.requestPermission) {
+      if (permission === 'denied') {
+        return { status: 'permission_denied', fileName: handle.name }
+      }
+      return { status: 'needs_permission', handle, fileName: handle.name }
+    }
+
+    if (typeof permissioned.requestPermission === 'function') {
+      permission = await permissioned.requestPermission(descriptor)
+    }
+
+    if (permission !== 'granted') {
+      return { status: 'permission_denied', fileName: handle.name }
+    }
+  }
+
+  let file: File
+  try {
+    file = await handle.getFile()
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'NotFoundError') {
+      return { status: 'not_found', fileName: handle.name }
+    }
+    if (error instanceof DOMException && error.name === 'NotAllowedError') {
+      return { status: 'permission_denied', fileName: handle.name }
+    }
+    throw error
+  }
+
+  try {
+    const content = await file.text()
+    const workspace = parseWorkspaceJson(content)
+    return {
+      status: 'opened',
+      workspace,
+      handle,
+      fileName: file.name,
+    }
+  } catch (error) {
+    return {
+      status: 'invalid',
+      fileName: file.name,
+      message: error instanceof Error ? error.message : 'Invalid workspace file.',
+    }
+  }
 }

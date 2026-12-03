@@ -2,7 +2,7 @@
 
 A local-first, keyboard-driven personal project tracker.
 
-Workspaces are stored directly on disk as `.forge.json` files using the browser File System Access API—no backend, no account, and no hidden browser database. Each workspace holds multiple projects with customizable Kanban columns and lightweight title-only tickets.
+Workspaces are stored directly on disk as `.forge.json` files using the browser File System Access API—no backend or account required, with only the last opened file handle remembered locally so it can reopen on return. Each workspace holds multiple projects with customizable Kanban columns and lightweight title-only tickets.
 
 ## Development
 

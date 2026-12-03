@@ -3,11 +3,18 @@ import {
   buildWorkspaceFileName,
   downloadWorkspaceFile,
   isFileSystemAccessSupported,
+  openWorkspaceFromHandle,
   pickAndCreateWorkspaceFile,
   pickAndOpenWorkspaceFile,
   readWorkspaceFromFile,
   writeWorkspaceToHandle,
+  type OpenHandleResult,
 } from '../lib/file-system'
+import {
+  clearLastWorkspaceHandle,
+  loadLastWorkspaceHandle,
+  saveLastWorkspaceHandle,
+} from '../lib/recent-handle'
 import { createWorkspace, touchWorkspace } from '../lib/workspace'
 import type { Workspace } from '../types/workspace'
 
@@ -24,6 +31,11 @@ export function useWorkspaceFile() {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [isRestoring, setIsRestoring] = useState(isSupported)
+  const [pendingHandle, setPendingHandle] = useState<{
+    handle: FileSystemFileHandle
+    fileName: string
+  } | null>(null)
 
   const handleRef = useRef<FileSystemFileHandle | null>(null)
   const latestWorkspaceRef = useRef<Workspace | null>(null)
@@ -125,8 +137,40 @@ export function useWorkspaceFile() {
       setSaveStatus(initialStatus)
       setLastSavedAt(handle ? new Date().toISOString() : null)
       setError(null)
+      setPendingHandle(null)
     },
     [clearScheduledSave],
+  )
+
+  const applyOpenHandleResult = useCallback(
+    (result: OpenHandleResult) => {
+      switch (result.status) {
+        case 'opened':
+          loadWorkspaceIntoState(result.workspace, result.fileName, result.handle, 'saved')
+          break
+        case 'needs_permission':
+          setPendingHandle({ handle: result.handle, fileName: result.fileName })
+          break
+        case 'not_found':
+          setPendingHandle(null)
+          void clearLastWorkspaceHandle()
+          setError(
+            `Could not load "${result.fileName}": the file no longer exists on disk (it may have been moved or deleted).`,
+          )
+          break
+        case 'permission_denied':
+          setPendingHandle(null)
+          void clearLastWorkspaceHandle()
+          setError(`Permission to access "${result.fileName}" was denied.`)
+          break
+        case 'invalid':
+          setPendingHandle(null)
+          void clearLastWorkspaceHandle()
+          setError(`Could not load "${result.fileName}": ${result.message}`)
+          break
+      }
+    },
+    [loadWorkspaceIntoState],
   )
 
   const createNewWorkspace = useCallback(
@@ -146,6 +190,7 @@ export function useWorkspaceFile() {
           if (!picked) {
             return
           }
+          void saveLastWorkspaceHandle(picked.handle)
           loadWorkspaceIntoState(nextWorkspace, picked.fileName, picked.handle, 'saved')
         } catch (err) {
           setError(err instanceof Error ? err.message : 'Could not create workspace file.')
@@ -165,11 +210,38 @@ export function useWorkspaceFile() {
       if (!opened) {
         return
       }
+      void saveLastWorkspaceHandle(opened.handle)
       loadWorkspaceIntoState(opened.workspace, opened.fileName, opened.handle, 'saved')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not open workspace file.')
     }
   }, [loadWorkspaceIntoState])
+
+  const resumeLastWorkspace = useCallback(async () => {
+    if (!pendingHandle) {
+      return
+    }
+    setError(null)
+    try {
+      const result = await openWorkspaceFromHandle(pendingHandle.handle, {
+        requestPermission: true,
+      })
+      applyOpenHandleResult(result)
+    } catch (err) {
+      setPendingHandle(null)
+      void clearLastWorkspaceHandle()
+      setError(err instanceof Error ? err.message : 'Could not reopen workspace file.')
+    }
+  }, [applyOpenHandleResult, pendingHandle])
+
+  const dismissLastWorkspace = useCallback(() => {
+    setPendingHandle(null)
+    void clearLastWorkspaceHandle()
+  }, [])
+
+  const dismissError = useCallback(() => {
+    setError(null)
+  }, [])
 
   const importWorkspaceFile = useCallback(
     async (file: File) => {
@@ -255,6 +327,43 @@ export function useWorkspaceFile() {
   }, [hasFileHandle, saveStatus, workspace])
 
   useEffect(() => {
+    if (!isSupported) {
+      return
+    }
+
+    let cancelled = false
+
+    async function restoreLastWorkspace() {
+      try {
+        const handle = await loadLastWorkspaceHandle()
+        if (cancelled || !handle) {
+          return
+        }
+
+        const result = await openWorkspaceFromHandle(handle, { requestPermission: false })
+        if (cancelled) {
+          return
+        }
+        applyOpenHandleResult(result)
+      } catch (err) {
+        if (!cancelled) {
+          void clearLastWorkspaceHandle()
+          setError(err instanceof Error ? err.message : 'Could not restore last workspace.')
+        }
+      } finally {
+        if (!cancelled) {
+          setIsRestoring(false)
+        }
+      }
+    }
+
+    void restoreLastWorkspace()
+    return () => {
+      cancelled = true
+    }
+  }, [applyOpenHandleResult, isSupported])
+
+  useEffect(() => {
     return () => {
       clearScheduledSave()
     }
@@ -268,8 +377,13 @@ export function useWorkspaceFile() {
     lastSavedAt,
     error,
     isSupported,
+    isRestoring,
+    pendingHandleFileName: pendingHandle?.fileName ?? null,
     createNewWorkspace,
     openWorkspace,
+    resumeLastWorkspace,
+    dismissLastWorkspace,
+    dismissError,
     importWorkspaceFile,
     exportWorkspaceFile,
     updateWorkspace,

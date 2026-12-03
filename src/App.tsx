@@ -1,3 +1,4 @@
+import { Layers, X } from 'lucide-react'
 import { useRef, useState, type ChangeEvent } from 'react'
 import { KanbanBoard } from './components/KanbanBoard'
 import { WelcomeView } from './components/WelcomeView'
@@ -27,8 +28,13 @@ export function App() {
     saveStatus,
     error,
     isSupported,
+    isRestoring,
+    pendingHandleFileName,
     createNewWorkspace,
     openWorkspace,
+    resumeLastWorkspace,
+    dismissLastWorkspace,
+    dismissError,
     importWorkspaceFile,
     exportWorkspaceFile,
     updateWorkspace,
@@ -98,14 +104,32 @@ export function App() {
       )}
 
       {error && (
-        <div className="shrink-0 border-b border-red-500/30 bg-red-950/40 px-4 py-2 text-xs text-red-200">
-          {error}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-red-500/30 bg-red-950/40 px-4 py-2 text-xs text-red-200">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={dismissError}
+            aria-label="Dismiss error"
+            className="cursor-pointer rounded p-0.5 text-red-300 transition hover:bg-red-500/20 hover:text-red-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
-      {!workspace ? (
+      {isRestoring ? (
+        <main className="flex flex-1 items-center justify-center bg-zinc-950 text-zinc-400">
+          <div className="flex items-center gap-2.5 text-sm">
+            <Layers className="h-4 w-4 animate-pulse text-indigo-400" />
+            <span>Loading last workspace…</span>
+          </div>
+        </main>
+      ) : !workspace ? (
         <WelcomeView
           isSupported={isSupported}
+          pendingFileName={pendingHandleFileName}
+          onResumeLastWorkspace={() => void resumeLastWorkspace()}
+          onDismissLastWorkspace={dismissLastWorkspace}
           onOpenWorkspace={handleOpenWorkspaceTrigger}
           onCreateWorkspace={createNewWorkspace}
         />

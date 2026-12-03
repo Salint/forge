@@ -1,14 +1,20 @@
-import { FolderOpen, Layers, Plus } from 'lucide-react'
+import { FolderOpen, History, Layers, Plus, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 
 interface WelcomeViewProps {
   isSupported: boolean
+  pendingFileName: string | null
+  onResumeLastWorkspace: () => void
+  onDismissLastWorkspace: () => void
   onOpenWorkspace: () => void
   onCreateWorkspace: (name: string) => Promise<void>
 }
 
 export function WelcomeView({
   isSupported,
+  pendingFileName,
+  onResumeLastWorkspace,
+  onDismissLastWorkspace,
   onOpenWorkspace,
   onCreateWorkspace,
 }: WelcomeViewProps) {
@@ -47,6 +53,38 @@ export function WelcomeView({
         </p>
 
         <div className="mt-6 space-y-5">
+          {pendingFileName && (
+            <div className="rounded-xl border border-indigo-500/35 bg-indigo-500/10 p-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium tracking-wider text-indigo-300 uppercase">
+                    Last opened workspace
+                  </p>
+                  <p className="mt-0.5 truncate font-mono text-xs text-zinc-200">
+                    {pendingFileName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onDismissLastWorkspace}
+                  aria-label={`Forget ${pendingFileName}`}
+                  title="Forget recent workspace"
+                  className="cursor-pointer rounded p-1 text-zinc-400 transition hover:bg-zinc-800/70 hover:text-zinc-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={onResumeLastWorkspace}
+                className="mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-400"
+              >
+                <History className="h-4 w-4" />
+                Reopen {pendingFileName}
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={onOpenWorkspace}
