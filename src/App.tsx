@@ -15,9 +15,9 @@ import {
   moveTicket,
   renameColumn,
   renameProject,
-  renameTicket,
   renameWorkspace,
   reorderColumn,
+  updateTicket,
 } from './lib/workspace'
 
 export function App() {
@@ -213,8 +213,8 @@ export function App() {
             onAddTicket={(projectId, columnId, title) =>
               updateWorkspace((prev) => addTicket(prev, projectId, columnId, title))
             }
-            onRenameTicket={(projectId, columnId, ticketId, title) =>
-              updateWorkspace((prev) => renameTicket(prev, projectId, columnId, ticketId, title))
+            onUpdateTicket={(projectId, columnId, ticketId, patch) =>
+              updateWorkspace((prev) => updateTicket(prev, projectId, columnId, ticketId, patch))
             }
             onDeleteTicket={(projectId, columnId, ticketId) =>
               updateWorkspace((prev) => deleteTicket(prev, projectId, columnId, ticketId))

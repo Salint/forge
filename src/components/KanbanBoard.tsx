@@ -1,15 +1,26 @@
 import {
+  AlignLeft,
+  Calendar,
   Check,
   FolderPlus,
   GripVertical,
+  Link2,
+  ListChecks,
   Menu,
+  MessageSquare,
   Plus,
   Trash2,
   X,
 } from 'lucide-react'
 import { useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { formatDueDateLabel, getDueDateState } from '../lib/dates'
+import { IMPORTANCE_META } from '../lib/importance'
+import { getLabelBadgeClass } from '../lib/labels'
+import { getChecklistProgress } from '../lib/markdown'
+import { getProjectLabels, type TicketPatch } from '../lib/workspace'
 import type { Project } from '../types/workspace'
 import { InlineText } from './InlineText'
+import { TicketDetailsModal } from './TicketDetailsModal'
 
 interface DraggedTicket {
   ticketId: string
@@ -33,7 +44,12 @@ interface KanbanBoardProps {
   onDeleteColumn: (projectId: string, columnId: string) => void
   onReorderColumn: (projectId: string, columnId: string, targetIndex: number) => void
   onAddTicket: (projectId: string, columnId: string, title: string) => void
-  onRenameTicket: (projectId: string, columnId: string, ticketId: string, title: string) => void
+  onUpdateTicket: (
+    projectId: string,
+    columnId: string,
+    ticketId: string,
+    patch: TicketPatch,
+  ) => void
   onDeleteTicket: (projectId: string, columnId: string, ticketId: string) => void
   onMoveTicket: (
     projectId: string,
@@ -64,7 +80,7 @@ export function KanbanBoard({
   onDeleteColumn,
   onReorderColumn,
   onAddTicket,
-  onRenameTicket,
+  onUpdateTicket,
   onDeleteTicket,
   onMoveTicket,
 }: KanbanBoardProps) {
@@ -74,7 +90,7 @@ export function KanbanBoard({
   const [confirmDeleteColumnId, setConfirmDeleteColumnId] = useState<string | null>(null)
   const [addingTicketColumnId, setAddingTicketColumnId] = useState<string | null>(null)
   const [ticketDraft, setTicketDraft] = useState('')
-  const [editingTicketId, setEditingTicketId] = useState<string | null>(null)
+  const [openTicketId, setOpenTicketId] = useState<string | null>(null)
 
   const [draggedTicket, setDraggedTicket] = useState<DraggedTicket | null>(null)
   const [dragVisualTicketId, setDragVisualTicketId] = useState<string | null>(null)
@@ -380,6 +396,20 @@ export function KanbanBoard({
 
   const totalTickets = project.columns.reduce((sum, col) => sum + col.tickets.length, 0)
 
+  let selectedTicketEntry: {
+    column: (typeof project.columns)[number]
+    ticket: (typeof project.columns)[number]['tickets'][number]
+  } | null = null
+  if (openTicketId) {
+    for (const column of project.columns) {
+      const found = column.tickets.find((ticket) => ticket.id === openTicketId)
+      if (found) {
+        selectedTicketEntry = { column, ticket: found }
+        break
+      }
+    }
+  }
+
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-zinc-950">
       <div className="sr-only" aria-live="polite">
@@ -603,7 +633,6 @@ export function KanbanBoard({
                   )}
 
                   {column.tickets.map((ticket, ticketIndex) => {
-                    const isEditing = editingTicketId === ticket.id
                     const isDraggingThis = dragVisualTicketId === ticket.id
                     const showDropBefore =
                       ticketDropTarget?.columnId === column.id &&
@@ -612,13 +641,37 @@ export function KanbanBoard({
                       ticketDropTarget?.columnId === column.id &&
                       ticketDropTarget.index === column.tickets.length &&
                       ticketIndex === column.tickets.length - 1
+                    const checklist = ticket.description
+                      ? getChecklistProgress(ticket.description)
+                      : null
+                    const subtaskTotal = ticket.subtasks.length
+                    const subtaskDone = ticket.subtasks.filter((item) => item.completed).length
+                    const progressSummary =
+                      subtaskTotal > 0
+                        ? { done: subtaskDone, total: subtaskTotal }
+                        : checklist
+                    const hasDescription = ticket.description.trim().length > 0
+                    const hasImportance = ticket.importance !== 'none'
+                    const importanceMeta = IMPORTANCE_META[ticket.importance]
+                    const dueState = ticket.dueDate ? getDueDateState(ticket.dueDate) : null
+                    const visibleLabels = ticket.labels.slice(0, 3)
+                    const extraLabelsCount = ticket.labels.length - visibleLabels.length
+                    const hasMetadata =
+                      hasImportance ||
+                      ticket.labels.length > 0 ||
+                      ticket.dueDate !== null ||
+                      ticket.estimate !== null ||
+                      progressSummary !== null ||
+                      hasDescription ||
+                      ticket.links.length > 0 ||
+                      ticket.notes.length > 0
 
                     return (
                       <div key={ticket.id}>
                         {showDropBefore && <DropLine />}
 
                         <article
-                          draggable={!isEditing}
+                          draggable
                           onDragStart={(event) =>
                             handleTicketDragStart(event, ticket.id, column.id, ticketIndex)
                           }
@@ -627,12 +680,13 @@ export function KanbanBoard({
                           }
                           onDrop={(event) => handleTicketDrop(event, column.id, ticketIndex)}
                           onDragEnd={clearTicketDrag}
-                          className={`group/ticket flex items-start gap-1.5 rounded-lg border border-zinc-800/90 bg-zinc-900 px-2.5 py-2.5 shadow-sm transition hover:border-zinc-700 ${
+                          className={`group/ticket flex cursor-grab items-start gap-1.5 rounded-lg border border-zinc-800/90 bg-zinc-900 px-2.5 py-2.5 shadow-sm transition hover:border-zinc-700 active:cursor-grabbing ${
                             isDraggingThis ? 'opacity-35' : ''
-                          } ${!isEditing ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                          }`}
                         >
                           <button
                             type="button"
+                            onClick={(event) => event.stopPropagation()}
                             onKeyDown={(event) =>
                               handleTicketKeyReorder(event, columnIndex, ticketIndex)
                             }
@@ -643,22 +697,101 @@ export function KanbanBoard({
                             <GripVertical className="h-3.5 w-3.5" />
                           </button>
 
-                          <div className="min-w-0 flex-1">
-                            <InlineText
-                              value={ticket.title}
-                              multiline
-                              editing={isEditing}
-                              onEditingChange={(next) =>
-                                setEditingTicketId(next ? ticket.id : null)
-                              }
-                              onCommit={(nextTitle) =>
-                                onRenameTicket(project.id, column.id, ticket.id, nextTitle)
-                              }
-                              ariaLabel="Ticket title"
-                              className="block w-full text-sm leading-snug text-zinc-100"
-                              inputClassName="text-sm"
-                            />
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setOpenTicketId(ticket.id)}
+                            className="min-w-0 flex-1 cursor-pointer text-left"
+                          >
+                            <p className="text-sm leading-snug break-words text-zinc-100">
+                              {ticket.title}
+                            </p>
+
+                            {hasMetadata && (
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                {hasImportance && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${importanceMeta.badgeClass}`}
+                                  >
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full ${importanceMeta.dotClass}`}
+                                    />
+                                    {importanceMeta.label}
+                                  </span>
+                                )}
+
+                                {visibleLabels.map((label) => (
+                                  <span
+                                    key={label}
+                                    className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${getLabelBadgeClass(label)}`}
+                                  >
+                                    {label}
+                                  </span>
+                                ))}
+                                {extraLabelsCount > 0 && (
+                                  <span className="text-[10px] text-zinc-500">
+                                    +{extraLabelsCount}
+                                  </span>
+                                )}
+
+                                {ticket.dueDate && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                                      dueState === 'overdue'
+                                        ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                                        : dueState === 'today'
+                                          ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                                          : 'border-zinc-800 bg-zinc-950/70 text-zinc-400'
+                                    }`}
+                                  >
+                                    <Calendar className="h-2.5 w-2.5" />
+                                    {formatDueDateLabel(ticket.dueDate)}
+                                  </span>
+                                )}
+
+                                {ticket.estimate !== null && (
+                                  <span className="rounded border border-zinc-800 bg-zinc-950/70 px-1.5 py-0.5 text-[10px] text-zinc-400 tabular-nums">
+                                    {ticket.estimate}pt
+                                  </span>
+                                )}
+
+                                {progressSummary && (
+                                  <span className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950/70 px-1.5 py-0.5 text-[10px] text-zinc-400 tabular-nums">
+                                    <ListChecks className="h-2.5 w-2.5" />
+                                    {progressSummary.done}/{progressSummary.total}
+                                  </span>
+                                )}
+
+                                {hasDescription && (
+                                  <span
+                                    title="Has description"
+                                    className="inline-flex items-center text-zinc-500"
+                                  >
+                                    <AlignLeft className="h-3 w-3" />
+                                  </span>
+                                )}
+
+                                {ticket.links.length > 0 && (
+                                  <span
+                                    title={`${ticket.links.length} link(s)`}
+                                    className="inline-flex items-center gap-0.5 text-[10px] text-zinc-500 tabular-nums"
+                                  >
+                                    <Link2 className="h-2.5 w-2.5" />
+                                    {ticket.links.length}
+                                  </span>
+                                )}
+
+                                {ticket.notes.length > 0 && (
+                                  <span
+                                    title={`${ticket.notes.length} note(s)`}
+                                    className="inline-flex items-center gap-0.5 text-[10px] text-zinc-500 tabular-nums"
+                                  >
+                                    <MessageSquare className="h-2.5 w-2.5" />
+                                    {ticket.notes.length}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </button>
 
                           <button
                             type="button"
@@ -749,6 +882,50 @@ export function KanbanBoard({
           </button>
         </div>
       </div>
+
+      {selectedTicketEntry && (
+        <TicketDetailsModal
+          key={selectedTicketEntry.ticket.id}
+          projectName={project.name}
+          projectLabels={getProjectLabels(project)}
+          ticket={selectedTicketEntry.ticket}
+          columnId={selectedTicketEntry.column.id}
+          columns={project.columns}
+          onClose={() => setOpenTicketId(null)}
+          onUpdateTicket={(patch) =>
+            onUpdateTicket(
+              project.id,
+              selectedTicketEntry.column.id,
+              selectedTicketEntry.ticket.id,
+              patch,
+            )
+          }
+          onMoveToColumn={(targetColumnId) => {
+            if (targetColumnId === selectedTicketEntry.column.id) {
+              return
+            }
+            const targetColumn = project.columns.find((col) => col.id === targetColumnId)
+            if (!targetColumn) {
+              return
+            }
+            onMoveTicket(
+              project.id,
+              selectedTicketEntry.column.id,
+              selectedTicketEntry.ticket.id,
+              targetColumnId,
+              targetColumn.tickets.length,
+            )
+          }}
+          onDeleteTicket={() => {
+            onDeleteTicket(
+              project.id,
+              selectedTicketEntry.column.id,
+              selectedTicketEntry.ticket.id,
+            )
+            setOpenTicketId(null)
+          }}
+        />
+      )}
     </main>
   )
 }
