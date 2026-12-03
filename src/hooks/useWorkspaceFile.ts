@@ -202,7 +202,11 @@ export function useWorkspaceFile() {
         if (!prev) {
           return prev
         }
-        const updated = touchWorkspace(updater(prev))
+        const next = updater(prev)
+        if (next === prev) {
+          return prev
+        }
+        const updated = touchWorkspace(next)
         latestWorkspaceRef.current = updated
         if (handleRef.current) {
           scheduleAutoSave(updated)

@@ -166,3 +166,244 @@ export function parseWorkspaceJson(rawText: string): Workspace {
     projects: parsed.projects.map((project, index) => parseProject(project, `projects[${index}]`)),
   }
 }
+
+function mapProject(
+  workspace: Workspace,
+  projectId: string,
+  updater: (project: Project) => Project,
+): Workspace {
+  return {
+    ...workspace,
+    projects: workspace.projects.map((project) =>
+      project.id === projectId ? updater(project) : project,
+    ),
+  }
+}
+
+function mapColumn(
+  project: Project,
+  columnId: string,
+  updater: (column: Column) => Column,
+): Project {
+  return {
+    ...project,
+    columns: project.columns.map((column) =>
+      column.id === columnId ? updater(column) : column,
+    ),
+  }
+}
+
+export function renameWorkspace(workspace: Workspace, name: string): Workspace {
+  const trimmed = name.trim()
+  if (!trimmed || trimmed === workspace.name) {
+    return workspace
+  }
+  return { ...workspace, name: trimmed }
+}
+
+export function addProject(workspace: Workspace, project: Project): Workspace {
+  return {
+    ...workspace,
+    projects: [...workspace.projects, project],
+  }
+}
+
+export function renameProject(workspace: Workspace, projectId: string, name: string): Workspace {
+  const trimmed = name.trim()
+  if (!trimmed) {
+    return workspace
+  }
+  return mapProject(workspace, projectId, (project) =>
+    project.name === trimmed ? project : { ...project, name: trimmed },
+  )
+}
+
+export function deleteProject(workspace: Workspace, projectId: string): Workspace {
+  return {
+    ...workspace,
+    projects: workspace.projects.filter((project) => project.id !== projectId),
+  }
+}
+
+export function addColumn(workspace: Workspace, projectId: string, title: string): Workspace {
+  const trimmed = title.trim()
+  if (!trimmed) {
+    return workspace
+  }
+  return mapProject(workspace, projectId, (project) => ({
+    ...project,
+    columns: [...project.columns, createColumn(trimmed)],
+  }))
+}
+
+export function renameColumn(
+  workspace: Workspace,
+  projectId: string,
+  columnId: string,
+  title: string,
+): Workspace {
+  const trimmed = title.trim()
+  if (!trimmed) {
+    return workspace
+  }
+  return mapProject(workspace, projectId, (project) =>
+    mapColumn(project, columnId, (column) =>
+      column.title === trimmed ? column : { ...column, title: trimmed },
+    ),
+  )
+}
+
+export function deleteColumn(
+  workspace: Workspace,
+  projectId: string,
+  columnId: string,
+): Workspace {
+  return mapProject(workspace, projectId, (project) => ({
+    ...project,
+    columns: project.columns.filter((column) => column.id !== columnId),
+  }))
+}
+
+export function reorderColumn(
+  workspace: Workspace,
+  projectId: string,
+  columnId: string,
+  targetIndex: number,
+): Workspace {
+  return mapProject(workspace, projectId, (project) => {
+    const sourceIndex = project.columns.findIndex((column) => column.id === columnId)
+    if (sourceIndex === -1) {
+      return project
+    }
+
+    const clampedTarget = Math.max(0, Math.min(targetIndex, project.columns.length - 1))
+    if (sourceIndex === clampedTarget) {
+      return project
+    }
+
+    const nextColumns = [...project.columns]
+    const [moved] = nextColumns.splice(sourceIndex, 1)
+    nextColumns.splice(clampedTarget, 0, moved)
+
+    return {
+      ...project,
+      columns: nextColumns,
+    }
+  })
+}
+
+export function addTicket(
+  workspace: Workspace,
+  projectId: string,
+  columnId: string,
+  title: string,
+): Workspace {
+  const trimmed = title.trim()
+  if (!trimmed) {
+    return workspace
+  }
+  return mapProject(workspace, projectId, (project) =>
+    mapColumn(project, columnId, (column) => ({
+      ...column,
+      tickets: [...column.tickets, createTicket(trimmed)],
+    })),
+  )
+}
+
+export function renameTicket(
+  workspace: Workspace,
+  projectId: string,
+  columnId: string,
+  ticketId: string,
+  title: string,
+): Workspace {
+  const trimmed = title.trim()
+  if (!trimmed) {
+    return workspace
+  }
+  return mapProject(workspace, projectId, (project) =>
+    mapColumn(project, columnId, (column) => ({
+      ...column,
+      tickets: column.tickets.map((ticket) =>
+        ticket.id === ticketId && ticket.title !== trimmed ? { ...ticket, title: trimmed } : ticket,
+      ),
+    })),
+  )
+}
+
+export function deleteTicket(
+  workspace: Workspace,
+  projectId: string,
+  columnId: string,
+  ticketId: string,
+): Workspace {
+  return mapProject(workspace, projectId, (project) =>
+    mapColumn(project, columnId, (column) => ({
+      ...column,
+      tickets: column.tickets.filter((ticket) => ticket.id !== ticketId),
+    })),
+  )
+}
+
+export function moveTicket(
+  workspace: Workspace,
+  projectId: string,
+  sourceColumnId: string,
+  ticketId: string,
+  targetColumnId: string,
+  targetIndex: number,
+): Workspace {
+  return mapProject(workspace, projectId, (project) => {
+    const sourceColumn = project.columns.find((column) => column.id === sourceColumnId)
+    const targetColumn = project.columns.find((column) => column.id === targetColumnId)
+    if (!sourceColumn || !targetColumn) {
+      return project
+    }
+
+    const sourceIndex = sourceColumn.tickets.findIndex((ticket) => ticket.id === ticketId)
+    if (sourceIndex === -1) {
+      return project
+    }
+
+    const ticket = sourceColumn.tickets[sourceIndex]
+
+    if (sourceColumnId === targetColumnId) {
+      const adjustedTarget = sourceIndex < targetIndex ? targetIndex - 1 : targetIndex
+      const clampedTarget = Math.max(0, Math.min(adjustedTarget, sourceColumn.tickets.length - 1))
+      if (clampedTarget === sourceIndex) {
+        return project
+      }
+
+      const nextTickets = [...sourceColumn.tickets]
+      nextTickets.splice(sourceIndex, 1)
+      nextTickets.splice(clampedTarget, 0, ticket)
+
+      return mapColumn(project, sourceColumnId, (column) => ({
+        ...column,
+        tickets: nextTickets,
+      }))
+    }
+
+    const clampedTarget = Math.max(0, Math.min(targetIndex, targetColumn.tickets.length))
+    return {
+      ...project,
+      columns: project.columns.map((column) => {
+        if (column.id === sourceColumnId) {
+          return {
+            ...column,
+            tickets: column.tickets.filter((item) => item.id !== ticketId),
+          }
+        }
+        if (column.id === targetColumnId) {
+          const nextTickets = [...column.tickets]
+          nextTickets.splice(clampedTarget, 0, ticket)
+          return {
+            ...column,
+            tickets: nextTickets,
+          }
+        }
+        return column
+      }),
+    }
+  })
+}
