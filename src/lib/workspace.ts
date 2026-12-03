@@ -372,17 +372,35 @@ export function parseWorkspaceJson(rawText: string): Workspace {
 	}
 }
 
+function updateItemById<T extends { id: string }>(
+	items: T[],
+	id: string,
+	updater: (item: T) => T,
+): T[] {
+	const index = items.findIndex((item) => item.id === id)
+	if (index === -1) {
+		return items
+	}
+	const current = items[index]
+	const next = updater(current)
+	if (next === current) {
+		return items
+	}
+	const copy = [...items]
+	copy[index] = next
+	return copy
+}
+
 function mapProject(
 	workspace: Workspace,
 	projectId: string,
 	updater: (project: Project) => Project,
 ): Workspace {
-	return {
-		...workspace,
-		projects: workspace.projects.map((project) =>
-			project.id === projectId ? updater(project) : project,
-		),
+	const nextProjects = updateItemById(workspace.projects, projectId, updater)
+	if (nextProjects === workspace.projects) {
+		return workspace
 	}
+	return { ...workspace, projects: nextProjects }
 }
 
 function mapColumn(
@@ -390,12 +408,11 @@ function mapColumn(
 	columnId: string,
 	updater: (column: Column) => Column,
 ): Project {
-	return {
-		...project,
-		columns: project.columns.map((column) =>
-			column.id === columnId ? updater(column) : column,
-		),
+	const nextColumns = updateItemById(project.columns, columnId, updater)
+	if (nextColumns === project.columns) {
+		return project
 	}
+	return { ...project, columns: nextColumns }
 }
 
 export function renameWorkspace(workspace: Workspace, name: string): Workspace {

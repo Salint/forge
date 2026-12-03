@@ -1,0 +1,143 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { App } from '../../src/App'
+import { clearLastWorkspaceHandle, saveLastWorkspaceHandle } from '../../src/lib/recent-handle'
+import { serializeWorkspace } from '../../src/lib/workspace'
+import { makeColumn, makeMockFileHandle, makeProject, makeTicket, makeWorkspace } from '../factories'
+
+vi.mock('../../src/lib/recent-handle', () => {
+	let stored: FileSystemFileHandle | null = null
+	return {
+		saveLastWorkspaceHandle: vi.fn(async (handle: FileSystemFileHandle) => {
+			stored = handle
+		}),
+		loadLastWorkspaceHandle: vi.fn(async () => stored),
+		clearLastWorkspaceHandle: vi.fn(async () => {
+			stored = null
+		}),
+	}
+})
+
+function setPickerApis(openFn?: unknown, saveFn?: unknown) {
+	Object.defineProperty(window, 'showOpenFilePicker', {
+		value: openFn,
+		configurable: true,
+		writable: true,
+	})
+	Object.defineProperty(window, 'showSaveFilePicker', {
+		value: saveFn,
+		configurable: true,
+		writable: true,
+	})
+}
+
+describe('App integration', () => {
+	beforeEach(async () => {
+		await clearLastWorkspaceHandle()
+		setPickerApis(undefined, undefined)
+	})
+
+	afterEach(async () => {
+		vi.restoreAllMocks()
+		setPickerApis(undefined, undefined)
+		await clearLastWorkspaceHandle()
+	})
+
+	it('supports full fallback workflow: create workspace, project, ticket, edit details, export, and close', async () => {
+		const user = userEvent.setup()
+		const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+		render(<App />)
+
+		expect(
+			screen.getByText(/Direct disk auto-save requires a Chromium browser/i),
+		).toBeInTheDocument()
+
+		await user.type(screen.getByLabelText(/New workspace name/i), 'Solo Studio')
+		await user.click(screen.getByRole('button', { name: /Create/i }))
+
+		expect(screen.getByText('Create your first project')).toBeInTheDocument()
+		await user.type(screen.getByPlaceholderText('Project name…'), 'Launch{Enter}')
+
+		expect(screen.getByRole('button', { name: 'Column title: Todo' })).toBeInTheDocument()
+
+		const addTicketBtn = screen.getAllByRole('button', { name: 'Add ticket' })[0]
+		await user.click(addTicketBtn)
+		await user.type(screen.getByPlaceholderText('Ticket title…'), 'Draft announcement{Enter}')
+
+		await user.click(screen.getByText('Draft announcement'))
+		await user.click(screen.getByRole('button', { name: 'High' }))
+		await user.selectOptions(screen.getByLabelText('Status'), screen.getAllByRole('option')[1])
+		await user.click(screen.getByRole('button', { name: 'Close ticket details' }))
+
+		expect(screen.getByText('High')).toBeInTheDocument()
+
+		// Add second project, rename it, switch back, and delete it
+		await user.click(screen.getByRole('button', { name: 'New project' }))
+		await user.type(screen.getByPlaceholderText('Project name…'), 'Second{Enter}')
+		await user.click(screen.getByRole('button', { name: 'Rename Second' }))
+		const renameProjInput = screen.getByRole('textbox', { name: 'Project name' })
+		await user.clear(renameProjInput)
+		await user.type(renameProjInput, 'Second Renamed{Enter}')
+		await user.click(screen.getByRole('button', { name: 'Delete Second Renamed' }))
+		await user.click(screen.getByRole('button', { name: 'Confirm delete Second Renamed' }))
+
+		// Add & delete column in remaining Launch project
+		await user.click(screen.getByRole('button', { name: 'Add column' }))
+		await user.type(screen.getByPlaceholderText('Column title…'), 'QA{Enter}')
+		await user.click(screen.getByRole('button', { name: 'Delete column QA' }))
+
+		await user.click(screen.getByRole('button', { name: /Export \.forge\.json/i }))
+		expect(clickSpy).toHaveBeenCalled()
+
+		await user.click(screen.getByRole('button', { name: /Close workspace/i }))
+		expect(screen.getByRole('button', { name: /Import \.forge\.json Workspace/i })).toBeInTheDocument()
+	})
+
+	it('auto-loads saved Chromium workspace and surfaces dismissible missing-file error', async () => {
+		const user = userEvent.setup()
+		const ws = makeWorkspace({
+			name: 'Auto Loaded',
+			projects: [
+				makeProject({
+					name: 'Platform',
+					columns: [makeColumn({ title: 'Todo', tickets: [makeTicket({ title: 'Verify CI' })] })],
+				}),
+			],
+		})
+
+		const validHandle = makeMockFileHandle({
+			name: 'auto.forge.json',
+			initialContent: serializeWorkspace(ws),
+			permission: 'granted',
+		})
+		await saveLastWorkspaceHandle(validHandle)
+		setPickerApis(vi.fn(), vi.fn())
+
+		const { unmount } = render(<App />)
+
+		await waitFor(() => {
+			expect(screen.getByText('Verify CI')).toBeInTheDocument()
+		})
+		expect(screen.getByText('auto.forge.json')).toBeInTheDocument()
+		unmount()
+
+		// Now simulate deleted file on disk
+		const missingHandle = makeMockFileHandle({
+			name: 'gone.forge.json',
+			permission: 'granted',
+			getFileError: new DOMException('missing', 'NotFoundError'),
+		})
+		await saveLastWorkspaceHandle(missingHandle)
+
+		render(<App />)
+
+		await waitFor(() => {
+			expect(screen.getByText(/gone\.forge\.json.*no longer exists/i)).toBeInTheDocument()
+		})
+
+		await user.click(screen.getByRole('button', { name: 'Dismiss error' }))
+		expect(screen.queryByText(/no longer exists/i)).not.toBeInTheDocument()
+	})
+})

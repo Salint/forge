@@ -17,7 +17,7 @@ import {
 	Table,
 	X,
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { toggleMarkdownTaskAtLine } from '../lib/markdown'
 import type { TicketPatch } from '../lib/workspace'
 import type { Column, Ticket } from '../types/workspace'
@@ -205,6 +205,7 @@ export function TicketDetailsModal({
 }: TicketDetailsModalProps) {
 	const dialogRef = useRef<HTMLDialogElement | null>(null)
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+	const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null)
 	const titleId = useId()
 
 	const [titleDraft, setTitleDraft] = useState(ticket.title)
@@ -267,6 +268,17 @@ export function TicketDetailsModal({
 		}
 	}
 
+	useLayoutEffect(() => {
+		const selection = pendingSelectionRef.current
+		const textarea = textareaRef.current
+		if (!selection || !textarea) {
+			return
+		}
+		pendingSelectionRef.current = null
+		textarea.focus()
+		textarea.setSelectionRange(selection.start, selection.end)
+	}, [ticket.description])
+
 	const applyInlineWrap = (prefix: string, suffix: string, placeholder: string) => {
 		const textarea = textareaRef.current
 		const value = ticket.description
@@ -279,12 +291,11 @@ export function TicketDetailsModal({
 		const end = textarea.selectionEnd
 		const selected = value.slice(start, end) || placeholder
 		const nextValue = value.slice(0, start) + prefix + selected + suffix + value.slice(end)
+		pendingSelectionRef.current = {
+			start: start + prefix.length,
+			end: start + prefix.length + selected.length,
+		}
 		onUpdateTicket({ description: nextValue })
-
-		window.requestAnimationFrame(() => {
-			textarea.focus()
-			textarea.setSelectionRange(start + prefix.length, start + prefix.length + selected.length)
-		})
 	}
 
 	const applyLinePrefix = (prefix: string) => {
@@ -299,13 +310,9 @@ export function TicketDetailsModal({
 		const start = textarea.selectionStart
 		const lineStart = value.lastIndexOf('\n', start - 1) + 1
 		const nextValue = value.slice(0, lineStart) + prefix + value.slice(lineStart)
+		const nextCursor = start + prefix.length
+		pendingSelectionRef.current = { start: nextCursor, end: nextCursor }
 		onUpdateTicket({ description: nextValue })
-
-		window.requestAnimationFrame(() => {
-			textarea.focus()
-			const nextCursor = start + prefix.length
-			textarea.setSelectionRange(nextCursor, nextCursor)
-		})
 	}
 
 	const insertBlockSnippet = (snippet: string) => {
@@ -318,16 +325,18 @@ export function TicketDetailsModal({
 		}
 
 		const start = textarea.selectionStart
-		const needsLeadingNewline = start > 0 && value[start - 1] !== '\n'
-		const inserted = `${needsLeadingNewline ? '\n\n' : ''}${snippet}`
+		const before = value.slice(0, start)
+		const leadingNewlines =
+			start === 0 || before.endsWith('\n\n')
+				? ''
+				: before.endsWith('\n')
+					? '\n'
+					: '\n\n'
+		const inserted = `${leadingNewlines}${snippet}`
 		const nextValue = value.slice(0, start) + inserted + value.slice(textarea.selectionEnd)
+		const cursor = start + inserted.length
+		pendingSelectionRef.current = { start: cursor, end: cursor }
 		onUpdateTicket({ description: nextValue })
-
-		window.requestAnimationFrame(() => {
-			textarea.focus()
-			const cursor = start + inserted.length
-			textarea.setSelectionRange(cursor, cursor)
-		})
 	}
 
 	const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -346,10 +355,8 @@ export function TicketDetailsModal({
 		}
 
 		event.preventDefault()
+		pendingSelectionRef.current = { start: result.nextCursor, end: result.nextCursor }
 		onUpdateTicket({ description: result.nextValue })
-		window.requestAnimationFrame(() => {
-			textarea.setSelectionRange(result.nextCursor, result.nextCursor)
-		})
 	}
 
 	const runToolbarAction = (action: ToolbarAction) => {

@@ -1,5 +1,32 @@
+import { createContext, useContext } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+
+const TaskLineContext = createContext<number | undefined>(undefined)
+
+interface TaskCheckboxProps {
+	checked?: boolean
+	onToggleTaskLine?: (lineNumber: number) => void
+}
+
+function TaskCheckbox({ checked, onToggleTaskLine }: TaskCheckboxProps) {
+	const lineNumber = useContext(TaskLineContext)
+	const canToggle = Boolean(onToggleTaskLine && lineNumber)
+
+	return (
+		<input
+			type="checkbox"
+			checked={Boolean(checked)}
+			disabled={!canToggle}
+			onChange={() => {
+				if (onToggleTaskLine && lineNumber) {
+					onToggleTaskLine(lineNumber)
+				}
+			}}
+			className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-zinc-700 bg-zinc-900 accent-indigo-500 disabled:cursor-default"
+		/>
+	)
+}
 
 interface MarkdownContentProps {
 	source: string
@@ -46,9 +73,10 @@ export function MarkdownContent({
 				{children}
 			</ol>
 		),
-		li: ({ children, className: liClass }) => {
+		li: ({ children, className: liClass, node }) => {
 			const isTaskItem = liClass?.includes('task-list-item')
-			return (
+			const lineNumber = isTaskItem ? node?.position?.start?.line : undefined
+			const content = (
 				<li
 					className={
 						isTaskItem
@@ -59,28 +87,19 @@ export function MarkdownContent({
 					{children}
 				</li>
 			)
+
+			return isTaskItem ? (
+				<TaskLineContext.Provider value={lineNumber}>{content}</TaskLineContext.Provider>
+			) : (
+				content
+			)
 		},
-		input: ({ type, checked, node }) => {
+		input: ({ type, checked }) => {
 			if (type !== 'checkbox') {
 				return <input type={type} checked={checked} readOnly />
 			}
 
-			const lineNumber = node?.position?.start?.line
-			const canToggle = Boolean(onToggleTaskLine && lineNumber)
-
-			return (
-				<input
-					type="checkbox"
-					checked={Boolean(checked)}
-					disabled={!canToggle}
-					onChange={() => {
-						if (onToggleTaskLine && lineNumber) {
-							onToggleTaskLine(lineNumber)
-						}
-					}}
-					className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-zinc-700 bg-zinc-900 accent-indigo-500 disabled:cursor-default"
-				/>
-			)
+			return <TaskCheckbox checked={checked} onToggleTaskLine={onToggleTaskLine} />
 		},
 		blockquote: ({ children }) => (
 			<blockquote className="my-2.5 border-l-2 border-zinc-700 pl-3 text-sm text-zinc-400 italic">
