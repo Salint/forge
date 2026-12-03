@@ -1,10 +1,16 @@
+import 'fake-indexeddb/auto'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+	deleteIndexedDbWorkspace,
+	listIndexedDbWorkspaces,
+} from '../../src/lib/indexeddb-store'
 import {
 	clearLastWorkspaceHandle,
 	loadLastWorkspaceHandle,
 	saveLastWorkspaceHandle,
 } from '../../src/lib/recent-handle'
+import { clearLastWorkspaceSource, saveLastWorkspaceSource } from '../../src/lib/storage-source'
 import { renameWorkspace, serializeWorkspace } from '../../src/lib/workspace'
 import { makeMockFileHandle, makeWorkspace } from '../factories'
 import { useWorkspaceFile } from '../../src/hooks/useWorkspaceFile'
@@ -37,7 +43,11 @@ function setPickerApis(openFn?: unknown, saveFn?: unknown) {
 
 describe('useWorkspaceFile', () => {
 	beforeEach(async () => {
+		clearLastWorkspaceSource()
 		await clearLastWorkspaceHandle()
+		for (const ws of await listIndexedDbWorkspaces()) {
+			await deleteIndexedDbWorkspace(ws.id)
+		}
 		setPickerApis(undefined, undefined)
 	})
 
@@ -45,7 +55,11 @@ describe('useWorkspaceFile', () => {
 		vi.useRealTimers()
 		vi.restoreAllMocks()
 		setPickerApis(undefined, undefined)
+		clearLastWorkspaceSource()
 		await clearLastWorkspaceHandle()
+		for (const ws of await listIndexedDbWorkspaces()) {
+			await deleteIndexedDbWorkspace(ws.id)
+		}
 	})
 
 	it('auto-loads last opened workspace when permission is granted', async () => {
@@ -245,5 +259,83 @@ describe('useWorkspaceFile', () => {
 		})
 		expect(chromiumResult.current.saveStatus).toBe('error')
 		expect(chromiumResult.current.error).toBe('permission lost')
+	})
+
+	it('creates, auto-saves, restores, switches, and deletes IndexedDB workspaces', async () => {
+		const { result } = renderHook(() => useWorkspaceFile())
+		await waitFor(() => {
+			expect(result.current.isRestoring).toBe(false)
+		})
+
+		await act(async () => {
+			await result.current.createNewWorkspace('Browser Notes', 'indexeddb')
+		})
+
+		expect(result.current.storageMode).toBe('indexeddb')
+		expect(result.current.saveStatus).toBe('saved')
+		expect(result.current.workspace?.name).toBe('Browser Notes')
+		expect(result.current.indexedDbWorkspaces).toHaveLength(1)
+		const idbId = result.current.workspace!.id
+
+		vi.useFakeTimers()
+		act(() => {
+			result.current.updateWorkspace((prev) => renameWorkspace(prev, 'Browser Notes v2'))
+		})
+		expect(result.current.saveStatus).toBe('pending')
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(450)
+		})
+		expect(result.current.saveStatus).toBe('saved')
+		vi.useRealTimers()
+
+		// Simulate page reload: new hook instance auto-loads last IndexedDB workspace
+		const { result: reloaded } = renderHook(() => useWorkspaceFile())
+		await waitFor(() => {
+			expect(reloaded.current.isRestoring).toBe(false)
+		})
+		expect(reloaded.current.storageMode).toBe('indexeddb')
+		expect(reloaded.current.workspace?.name).toBe('Browser Notes v2')
+
+		// Delete currently open IndexedDB workspace clears active state
+		await act(async () => {
+			await reloaded.current.deleteIndexedDbWorkspaceById(idbId)
+		})
+		expect(reloaded.current.workspace).toBeNull()
+		expect(reloaded.current.indexedDbWorkspaces).toEqual([])
+
+		// Missing IndexedDB workspace on startup surfaces clear error
+		saveLastWorkspaceSource({ kind: 'indexeddb', workspaceId: 'missing-idb-id' })
+		const { result: missingReload } = renderHook(() => useWorkspaceFile())
+		await waitFor(() => {
+			expect(missingReload.current.isRestoring).toBe(false)
+		})
+		expect(missingReload.current.error).toMatch(/no longer exists in IndexedDB/i)
+	})
+
+	it('converts between memory/file and IndexedDB storage modes', async () => {
+		const handle = makeMockFileHandle({ name: 'converted.forge.json' })
+		setPickerApis(vi.fn(), vi.fn(async () => handle))
+
+		const { result } = renderHook(() => useWorkspaceFile())
+		await waitFor(() => {
+			expect(result.current.isRestoring).toBe(false)
+		})
+
+		await act(async () => {
+			await result.current.createNewWorkspace('Convertible', 'indexeddb')
+		})
+		expect(result.current.storageMode).toBe('indexeddb')
+
+		await act(async () => {
+			await result.current.saveCurrentToDiskFile()
+		})
+		expect(result.current.storageMode).toBe('file')
+		expect(result.current.fileName).toBe('converted.forge.json')
+
+		await act(async () => {
+			await result.current.saveCurrentToIndexedDb()
+		})
+		expect(result.current.storageMode).toBe('indexeddb')
 	})
 })

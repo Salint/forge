@@ -1,5 +1,6 @@
 import {
 	AlignLeft,
+	Bot,
 	Calendar,
 	Check,
 	FolderKanban,
@@ -62,6 +63,8 @@ interface KanbanBoardProps {
 		targetColumnId: string,
 		targetIndex: number,
 	) => void
+	isAgentOpen?: boolean
+	onToggleAgent?: () => void
 }
 
 function DropLine() {
@@ -89,6 +92,8 @@ export function KanbanBoard({
 	onUpdateTicket,
 	onDeleteTicket,
 	onMoveTicket,
+	isAgentOpen = false,
+	onToggleAgent,
 }: KanbanBoardProps) {
 	const [firstProjectName, setFirstProjectName] = useState('')
 	const [addingColumn, setAddingColumn] = useState(false)
@@ -355,15 +360,38 @@ export function KanbanBoard({
 	if (!project) {
 		return (
 			<main className="flex flex-1 flex-col bg-zinc-950">
-				<header className="flex h-13 items-center border-b border-zinc-800/80 px-4 md:hidden">
+				<header
+					className={
+						onToggleAgent
+							? 'flex h-14 items-center justify-between border-b border-zinc-800/80 px-5'
+							: 'flex h-13 items-center border-b border-zinc-800/80 px-4 md:hidden'
+					}
+				>
 					<button
 						type="button"
 						onClick={onOpenMobileSidebar}
 						aria-label="Open sidebar"
-						className="cursor-pointer rounded-md p-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+						className="cursor-pointer rounded-md p-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 md:hidden"
 					>
 						<Menu className="h-4 w-4" />
 					</button>
+
+					{onToggleAgent && (
+						<button
+							type="button"
+							onClick={onToggleAgent}
+							aria-pressed={isAgentOpen}
+							title="Toggle AI Agent (Cmd/Ctrl+J)"
+							className={`ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
+								isAgentOpen
+									? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200'
+									: 'border-zinc-800 bg-zinc-900/80 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100'
+							}`}
+						>
+							<Bot className="h-3.5 w-3.5" />
+							Agent
+						</button>
+					)}
 				</header>
 
 				<div className="flex flex-1 items-center justify-center p-6">
@@ -505,6 +533,23 @@ export function KanbanBoard({
 						>
 							<Plus className="h-3.5 w-3.5" />
 							Add column
+						</button>
+					)}
+
+					{onToggleAgent && (
+						<button
+							type="button"
+							onClick={onToggleAgent}
+							aria-pressed={isAgentOpen}
+							title="Toggle AI Agent (Cmd/Ctrl+J)"
+							className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
+								isAgentOpen
+									? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200'
+									: 'border-zinc-800 bg-zinc-900/80 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100'
+							}`}
+						>
+							<Bot className="h-3.5 w-3.5" />
+							Agent
 						</button>
 					)}
 				</div>

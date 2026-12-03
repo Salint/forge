@@ -144,7 +144,7 @@ test.describe('Forge E2E', () => {
 			],
 		})
 
-		const fileInput = page.locator('input[type="file"]')
+		const fileInput = page.locator('input[type="file"][accept*="json"]')
 		await fileInput.setInputFiles({
 			name: 'legacy.forge.json',
 			mimeType: 'application/json',
@@ -153,5 +153,201 @@ test.describe('Forge E2E', () => {
 
 		await expect(page.getByText('legacy.forge.json')).toBeVisible()
 		await expect(page.getByText('Legacy title-only ticket')).toBeVisible()
+	})
+
+	test('persists IndexedDB workspace across browser reload', async ({ page }) => {
+		await page.addInitScript(() => {
+			Object.defineProperty(globalThis, 'showOpenFilePicker', {
+				value: undefined,
+				configurable: true,
+			})
+			Object.defineProperty(globalThis, 'showSaveFilePicker', {
+				value: undefined,
+				configurable: true,
+			})
+		})
+
+		await page.goto('/')
+
+		await page.getByRole('button', { name: /Browser \(IndexedDB\)/i }).click()
+		await page.getByLabel(/New workspace name/i).fill('IndexedDB Space')
+		await page.getByRole('button', { name: 'Create' }).click()
+
+		await expect(page.locator('aside').getByText('Browser (IndexedDB)')).toBeVisible()
+		await page.getByPlaceholder('Project name…').fill('Local Board')
+		await page.getByPlaceholder('Project name…').press('Enter')
+
+		await page.getByRole('button', { name: 'Add ticket' }).first().click()
+		await page.getByPlaceholder('Ticket title…').fill('Survives reload')
+		await page.getByPlaceholder('Ticket title…').press('Enter')
+
+		// Wait for debounced auto-save to complete
+		await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+
+		await page.reload()
+		await expect(page.getByText('Survives reload')).toBeVisible()
+		await expect(page.locator('aside').getByText('Browser (IndexedDB)')).toBeVisible()
+	})
+
+	test('runs client-side Ollama AI agent with tool calling and destructive confirmation', async ({
+		page,
+	}) => {
+		await page.addInitScript(() => {
+			Object.defineProperty(globalThis, 'showOpenFilePicker', {
+				value: undefined,
+				configurable: true,
+			})
+			Object.defineProperty(globalThis, 'showSaveFilePicker', {
+				value: undefined,
+				configurable: true,
+			})
+		})
+
+		let chatStep = 0
+		await page.route('http://localhost:11434/api/tags', async (route) => {
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({ models: [{ name: 'qwen2.5:7b' }, { name: 'llama3.2' }] }),
+			})
+		})
+
+		await page.route('http://localhost:11434/api/chat', async (route) => {
+			chatStep += 1
+			if (chatStep === 1) {
+				await route.fulfill({
+					status: 200,
+					contentType: 'application/x-ndjson',
+					body: `${JSON.stringify({
+						message: {
+							role: 'assistant',
+							content: '',
+							tool_calls: [
+								{
+									function: {
+										name: 'create_ticket',
+										arguments: {
+											title: 'Ollama Generated Ticket',
+											column: 'Todo',
+											importance: 'high',
+										},
+									},
+								},
+							],
+						},
+					})}\n`,
+				})
+				return
+			}
+			if (chatStep === 2) {
+				await route.fulfill({
+					status: 200,
+					contentType: 'application/x-ndjson',
+					body: `${JSON.stringify({
+						message: {
+							role: 'assistant',
+							content: 'Created Ollama Generated Ticket in Todo.',
+						},
+					})}\n`,
+				})
+				return
+			}
+			if (chatStep === 3) {
+				await route.fulfill({
+					status: 200,
+					contentType: 'application/x-ndjson',
+					body: `${JSON.stringify({
+						message: {
+							role: 'assistant',
+							content: '',
+							tool_calls: [
+								{
+									function: {
+										name: 'list_tickets',
+										arguments: {},
+									},
+								},
+							],
+						},
+					})}\n`,
+				})
+				return
+			}
+			if (chatStep === 4) {
+				const body = route.request().postDataJSON() as {
+					messages: Array<{ role: string; content: string }>
+				}
+				const lastToolMsg = body.messages.at(-1)
+				const parsed = JSON.parse(lastToolMsg?.content ?? '{}') as {
+					tickets?: Array<{ id: string }>
+				}
+				const ticketId = parsed.tickets?.[0]?.id ?? ''
+				await route.fulfill({
+					status: 200,
+					contentType: 'application/x-ndjson',
+					body: `${JSON.stringify({
+						message: {
+							role: 'assistant',
+							content: '',
+							tool_calls: [
+								{
+									function: {
+										name: 'delete_ticket',
+										arguments: { ticketId },
+									},
+								},
+							],
+						},
+					})}\n`,
+				})
+				return
+			}
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/x-ndjson',
+				body: `${JSON.stringify({
+					message: {
+						role: 'assistant',
+						content: 'Deleted Ollama Generated Ticket after confirmation.',
+					},
+				})}\n`,
+			})
+		})
+
+		await page.goto('/')
+		await page.getByLabel(/New workspace name/i).fill('Ollama Workspace')
+		await page.getByRole('button', { name: 'Create' }).click()
+		await page.getByPlaceholder('Project name…').fill('AI Project')
+		await page.getByPlaceholder('Project name…').press('Enter')
+
+		// Open AI Agent panel and specify custom model
+		await page.getByRole('button', { name: 'Agent' }).click()
+		const agentAside = page.getByRole('complementary', { name: 'AI Agent' })
+		await expect(agentAside).toBeVisible()
+		await expect(agentAside.getByLabel('Installed Ollama models')).toHaveValue('llama3.2')
+
+		await agentAside.getByLabel('Ollama model name').fill('mistral-nemo:latest')
+		await agentAside.getByLabel('Message to AI agent').fill('Add a high priority ticket')
+		await agentAside.getByRole('button', { name: 'Send message' }).click()
+
+		await expect(page.locator('main').getByText('Ollama Generated Ticket')).toBeVisible()
+		await expect(
+			agentAside.getByText('Created Ollama Generated Ticket in Todo.'),
+		).toBeVisible()
+
+		// Ask to delete and confirm via Approve button
+		await agentAside.getByLabel('Message to AI agent').fill('Delete that ticket now')
+		await agentAside.getByRole('button', { name: 'Send message' }).click()
+
+		await expect(agentAside.getByText('Confirm destructive action')).toBeVisible()
+		await expect(
+			agentAside.getByText('Delete ticket "Ollama Generated Ticket" from "Todo"'),
+		).toBeVisible()
+		await agentAside.getByRole('button', { name: 'Approve' }).click()
+
+		await expect(page.locator('main').getByText('Ollama Generated Ticket')).toHaveCount(0)
+		await expect(
+			agentAside.getByText('Deleted Ollama Generated Ticket after confirmation.'),
+		).toBeVisible()
 	})
 })

@@ -11,37 +11,64 @@ import {
 	type OpenHandleResult,
 } from '../lib/file-system'
 import {
+	deleteIndexedDbWorkspace,
+	listIndexedDbWorkspaces,
+	loadIndexedDbWorkspace,
+	saveIndexedDbWorkspace,
+} from '../lib/indexeddb-store'
+import {
 	clearLastWorkspaceHandle,
 	loadLastWorkspaceHandle,
 	saveLastWorkspaceHandle,
 } from '../lib/recent-handle'
+import {
+	clearLastWorkspaceSource,
+	loadLastWorkspaceSource,
+	saveLastWorkspaceSource,
+} from '../lib/storage-source'
 import { createWorkspace, touchWorkspace } from '../lib/workspace'
 import type { Workspace } from '../types/workspace'
 
 export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
+export type StorageMode = 'file' | 'indexeddb' | 'memory'
+export type CreateWorkspaceTarget = 'file' | 'indexeddb'
 
 const AUTO_SAVE_DELAY_MS = 400
 
+type PersistTarget =
+	| { mode: 'file'; handle: FileSystemFileHandle }
+	| { mode: 'indexeddb'; id: string }
+
 export function useWorkspaceFile() {
 	const isSupported = isFileSystemAccessSupported()
+	const initialSource = loadLastWorkspaceSource()
+	const shouldRestoreOnMount = initialSource?.kind === 'indexeddb' || isSupported
 
 	const [workspace, setWorkspace] = useState<Workspace | null>(null)
 	const [fileName, setFileName] = useState<string | null>(null)
-	const [hasFileHandle, setHasFileHandle] = useState(false)
+	const [storageMode, setStorageMode] = useState<StorageMode | null>(null)
 	const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
 	const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
 	const [error, setError] = useState<string | null>(null)
-	const [isRestoring, setIsRestoring] = useState(isSupported)
+	const [isRestoring, setIsRestoring] = useState(shouldRestoreOnMount)
+	const [indexedDbWorkspaces, setIndexedDbWorkspaces] = useState<Workspace[]>([])
 	const [pendingHandle, setPendingHandle] = useState<{
 		handle: FileSystemFileHandle
 		fileName: string
 	} | null>(null)
 
 	const handleRef = useRef<FileSystemFileHandle | null>(null)
+	const storageModeRef = useRef<StorageMode | null>(null)
+	const activeWorkspaceIdRef = useRef<string | null>(null)
 	const latestWorkspaceRef = useRef<Workspace | null>(null)
 	const timerRef = useRef<number | null>(null)
 	const writeChainRef = useRef<Promise<void>>(Promise.resolve())
 	const pendingVersionRef = useRef(0)
+
+	const refreshIndexedDbList = useCallback(async () => {
+		const list = await listIndexedDbWorkspaces()
+		setIndexedDbWorkspaces(list)
+	}, [])
 
 	const clearScheduledSave = useCallback(() => {
 		if (timerRef.current !== null) {
@@ -50,18 +77,36 @@ export function useWorkspaceFile() {
 		}
 	}, [])
 
+	const isTargetStillActive = (target: PersistTarget): boolean => {
+		if (target.mode === 'file') {
+			return storageModeRef.current === 'file' && handleRef.current === target.handle
+		}
+		return (
+			storageModeRef.current === 'indexeddb' &&
+			activeWorkspaceIdRef.current === target.id
+		)
+	}
+
 	const persistSnapshot = useCallback(
-		(handle: FileSystemFileHandle, snapshot: Workspace, version: number) => {
+		(target: PersistTarget, snapshot: Workspace, version: number) => {
 			writeChainRef.current = writeChainRef.current
 				.catch(() => undefined)
 				.then(async () => {
-					if (handleRef.current !== handle) {
+					if (!isTargetStillActive(target)) {
 						return
 					}
 					setSaveStatus('saving')
 					try {
-						await writeWorkspaceToHandle(handle, snapshot)
-						if (handleRef.current !== handle) {
+						if (target.mode === 'file') {
+							await writeWorkspaceToHandle(target.handle, snapshot)
+						} else {
+							await saveIndexedDbWorkspace(snapshot)
+							setIndexedDbWorkspaces((prev) => {
+								const filtered = prev.filter((item) => item.id !== snapshot.id)
+								return [snapshot, ...filtered]
+							})
+						}
+						if (!isTargetStillActive(target)) {
 							return
 						}
 						setLastSavedAt(new Date().toISOString())
@@ -70,10 +115,11 @@ export function useWorkspaceFile() {
 							setSaveStatus('saved')
 						}
 					} catch (err) {
-						if (handleRef.current !== handle) {
+						if (!isTargetStillActive(target)) {
 							return
 						}
-						const message = err instanceof Error ? err.message : 'Failed to save workspace file.'
+						const message =
+							err instanceof Error ? err.message : 'Failed to save workspace.'
 						setError(message)
 						setSaveStatus('error')
 					}
@@ -84,10 +130,20 @@ export function useWorkspaceFile() {
 		[],
 	)
 
+	const getCurrentPersistTarget = useCallback((): PersistTarget | null => {
+		if (storageModeRef.current === 'file' && handleRef.current) {
+			return { mode: 'file', handle: handleRef.current }
+		}
+		if (storageModeRef.current === 'indexeddb' && activeWorkspaceIdRef.current) {
+			return { mode: 'indexeddb', id: activeWorkspaceIdRef.current }
+		}
+		return null
+	}, [])
+
 	const scheduleAutoSave = useCallback(
 		(nextWorkspace: Workspace) => {
-			const handle = handleRef.current
-			if (!handle) {
+			const target = getCurrentPersistTarget()
+			if (!target) {
 				return
 			}
 
@@ -98,44 +154,47 @@ export function useWorkspaceFile() {
 
 			timerRef.current = window.setTimeout(() => {
 				timerRef.current = null
-				void persistSnapshot(handle, nextWorkspace, version)
+				void persistSnapshot(target, nextWorkspace, version)
 			}, AUTO_SAVE_DELAY_MS)
 		},
-		[clearScheduledSave, persistSnapshot],
+		[clearScheduledSave, getCurrentPersistTarget, persistSnapshot],
 	)
 
 	const flushPendingSave = useCallback(async () => {
-		const handle = handleRef.current
+		const target = getCurrentPersistTarget()
 		const current = latestWorkspaceRef.current
-		if (!handle || !current) {
+		if (!target || !current) {
 			return
 		}
 
 		if (timerRef.current !== null) {
 			clearScheduledSave()
-			await persistSnapshot(handle, current, pendingVersionRef.current)
+			await persistSnapshot(target, current, pendingVersionRef.current)
 			return
 		}
 
 		await writeChainRef.current
-	}, [clearScheduledSave, persistSnapshot])
+	}, [clearScheduledSave, getCurrentPersistTarget, persistSnapshot])
 
 	const loadWorkspaceIntoState = useCallback(
 		(
 			nextWorkspace: Workspace,
-			nextFileName: string,
+			nextMode: StorageMode,
+			nextFileName: string | null,
 			handle: FileSystemFileHandle | null,
 			initialStatus: SaveStatus,
 		) => {
 			clearScheduledSave()
 			pendingVersionRef.current = 0
 			handleRef.current = handle
+			storageModeRef.current = nextMode
+			activeWorkspaceIdRef.current = nextWorkspace.id
 			latestWorkspaceRef.current = nextWorkspace
 			setWorkspace(nextWorkspace)
 			setFileName(nextFileName)
-			setHasFileHandle(handle !== null)
+			setStorageMode(nextMode)
 			setSaveStatus(initialStatus)
-			setLastSavedAt(handle ? new Date().toISOString() : null)
+			setLastSavedAt(nextMode === 'memory' ? null : new Date().toISOString())
 			setError(null)
 			setPendingHandle(null)
 		},
@@ -146,7 +205,14 @@ export function useWorkspaceFile() {
 		(result: OpenHandleResult) => {
 			switch (result.status) {
 				case 'opened':
-					loadWorkspaceIntoState(result.workspace, result.fileName, result.handle, 'saved')
+					saveLastWorkspaceSource({ kind: 'file' })
+					loadWorkspaceIntoState(
+						result.workspace,
+						'file',
+						result.fileName,
+						result.handle,
+						'saved',
+					)
 					break
 				case 'needs_permission':
 					setPendingHandle({ handle: result.handle, fileName: result.fileName })
@@ -154,6 +220,7 @@ export function useWorkspaceFile() {
 				case 'not_found':
 					setPendingHandle(null)
 					void clearLastWorkspaceHandle()
+					clearLastWorkspaceSource()
 					setError(
 						`Could not load "${result.fileName}": the file no longer exists on disk (it may have been moved or deleted).`,
 					)
@@ -161,11 +228,13 @@ export function useWorkspaceFile() {
 				case 'permission_denied':
 					setPendingHandle(null)
 					void clearLastWorkspaceHandle()
+					clearLastWorkspaceSource()
 					setError(`Permission to access "${result.fileName}" was denied.`)
 					break
 				case 'invalid':
 					setPendingHandle(null)
 					void clearLastWorkspaceHandle()
+					clearLastWorkspaceSource()
 					setError(`Could not load "${result.fileName}": ${result.message}`)
 					break
 			}
@@ -174,7 +243,7 @@ export function useWorkspaceFile() {
 	)
 
 	const createNewWorkspace = useCallback(
-		async (name: string) => {
+		async (name: string, target: CreateWorkspaceTarget = 'file') => {
 			setError(null)
 			let nextWorkspace: Workspace
 			try {
@@ -184,23 +253,54 @@ export function useWorkspaceFile() {
 				return
 			}
 
+			if (target === 'indexeddb') {
+				try {
+					await flushPendingSave()
+					await saveIndexedDbWorkspace(nextWorkspace)
+					saveLastWorkspaceSource({ kind: 'indexeddb', workspaceId: nextWorkspace.id })
+					await refreshIndexedDbList()
+					loadWorkspaceIntoState(nextWorkspace, 'indexeddb', null, null, 'saved')
+				} catch (err) {
+					setError(
+						err instanceof Error
+							? err.message
+							: 'Could not save workspace to browser storage.',
+					)
+				}
+				return
+			}
+
 			if (isSupported) {
 				try {
 					const picked = await pickAndCreateWorkspaceFile(nextWorkspace)
 					if (!picked) {
 						return
 					}
+					await flushPendingSave()
 					void saveLastWorkspaceHandle(picked.handle)
-					loadWorkspaceIntoState(nextWorkspace, picked.fileName, picked.handle, 'saved')
+					saveLastWorkspaceSource({ kind: 'file' })
+					loadWorkspaceIntoState(
+						nextWorkspace,
+						'file',
+						picked.fileName,
+						picked.handle,
+						'saved',
+					)
 				} catch (err) {
 					setError(err instanceof Error ? err.message : 'Could not create workspace file.')
 				}
 				return
 			}
 
-			loadWorkspaceIntoState(nextWorkspace, buildWorkspaceFileName(nextWorkspace.name), null, 'idle')
+			loadWorkspaceIntoState(
+				nextWorkspace,
+				'memory',
+				buildWorkspaceFileName(nextWorkspace.name),
+				null,
+				'idle',
+			)
 		},
-		[isSupported, loadWorkspaceIntoState],
+		[flushPendingSave, isSupported, loadWorkspaceIntoState, refreshIndexedDbList],
 	)
 
 	const openWorkspace = useCallback(async () => {
@@ -210,12 +310,115 @@ export function useWorkspaceFile() {
 			if (!opened) {
 				return
 			}
+			await flushPendingSave()
 			void saveLastWorkspaceHandle(opened.handle)
-			loadWorkspaceIntoState(opened.workspace, opened.fileName, opened.handle, 'saved')
+			saveLastWorkspaceSource({ kind: 'file' })
+			loadWorkspaceIntoState(opened.workspace, 'file', opened.fileName, opened.handle, 'saved')
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Could not open workspace file.')
 		}
-	}, [loadWorkspaceIntoState])
+	}, [flushPendingSave, loadWorkspaceIntoState])
+
+	const openIndexedDbWorkspace = useCallback(
+		async (id: string) => {
+			setError(null)
+			try {
+				await flushPendingSave()
+				const loaded = await loadIndexedDbWorkspace(id)
+				if (!loaded) {
+					await refreshIndexedDbList()
+					setError('Could not load browser workspace: it no longer exists in IndexedDB.')
+					return
+				}
+				saveLastWorkspaceSource({ kind: 'indexeddb', workspaceId: loaded.id })
+				loadWorkspaceIntoState(loaded, 'indexeddb', null, null, 'saved')
+			} catch (err) {
+				setError(
+					err instanceof Error
+						? err.message
+						: 'Could not open workspace from browser storage.',
+				)
+			}
+		},
+		[flushPendingSave, loadWorkspaceIntoState, refreshIndexedDbList],
+	)
+
+	const deleteIndexedDbWorkspaceById = useCallback(
+		async (id: string) => {
+			setError(null)
+			try {
+				await deleteIndexedDbWorkspace(id)
+				await refreshIndexedDbList()
+
+				const source = loadLastWorkspaceSource()
+				if (source?.kind === 'indexeddb' && source.workspaceId === id) {
+					clearLastWorkspaceSource()
+				}
+
+				if (storageModeRef.current === 'indexeddb' && activeWorkspaceIdRef.current === id) {
+					clearScheduledSave()
+					pendingVersionRef.current = 0
+					handleRef.current = null
+					storageModeRef.current = null
+					activeWorkspaceIdRef.current = null
+					latestWorkspaceRef.current = null
+					setWorkspace(null)
+					setFileName(null)
+					setStorageMode(null)
+					setSaveStatus('idle')
+					setLastSavedAt(null)
+				}
+			} catch (err) {
+				setError(
+					err instanceof Error
+						? err.message
+						: 'Could not delete workspace from browser storage.',
+				)
+			}
+		},
+		[clearScheduledSave, refreshIndexedDbList],
+	)
+
+	const saveCurrentToIndexedDb = useCallback(async () => {
+		const current = latestWorkspaceRef.current
+		if (!current) {
+			return
+		}
+		setError(null)
+		try {
+			await flushPendingSave()
+			await saveIndexedDbWorkspace(current)
+			saveLastWorkspaceSource({ kind: 'indexeddb', workspaceId: current.id })
+			await refreshIndexedDbList()
+			loadWorkspaceIntoState(current, 'indexeddb', null, null, 'saved')
+		} catch (err) {
+			setError(
+				err instanceof Error
+					? err.message
+					: 'Could not save workspace to browser storage.',
+			)
+		}
+	}, [flushPendingSave, loadWorkspaceIntoState, refreshIndexedDbList])
+
+	const saveCurrentToDiskFile = useCallback(async () => {
+		const current = latestWorkspaceRef.current
+		if (!current) {
+			return
+		}
+		setError(null)
+		try {
+			const picked = await pickAndCreateWorkspaceFile(current)
+			if (!picked) {
+				return
+			}
+			await flushPendingSave()
+			void saveLastWorkspaceHandle(picked.handle)
+			saveLastWorkspaceSource({ kind: 'file' })
+			loadWorkspaceIntoState(current, 'file', picked.fileName, picked.handle, 'saved')
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Could not save workspace to file.')
+		}
+	}, [flushPendingSave, loadWorkspaceIntoState])
 
 	const resumeLastWorkspace = useCallback(async () => {
 		if (!pendingHandle) {
@@ -230,6 +433,7 @@ export function useWorkspaceFile() {
 		} catch (err) {
 			setPendingHandle(null)
 			void clearLastWorkspaceHandle()
+			clearLastWorkspaceSource()
 			setError(err instanceof Error ? err.message : 'Could not reopen workspace file.')
 		}
 	}, [applyOpenHandleResult, pendingHandle])
@@ -237,6 +441,10 @@ export function useWorkspaceFile() {
 	const dismissLastWorkspace = useCallback(() => {
 		setPendingHandle(null)
 		void clearLastWorkspaceHandle()
+		const source = loadLastWorkspaceSource()
+		if (source?.kind === 'file') {
+			clearLastWorkspaceSource()
+		}
 	}, [])
 
 	const dismissError = useCallback(() => {
@@ -251,13 +459,14 @@ export function useWorkspaceFile() {
 		async (file: File) => {
 			setError(null)
 			try {
+				await flushPendingSave()
 				const imported = await readWorkspaceFromFile(file)
-				loadWorkspaceIntoState(imported.workspace, imported.fileName, null, 'idle')
+				loadWorkspaceIntoState(imported.workspace, 'memory', imported.fileName, null, 'idle')
 			} catch (err) {
 				setError(err instanceof Error ? err.message : 'Could not import workspace file.')
 			}
 		},
-		[loadWorkspaceIntoState],
+		[flushPendingSave, loadWorkspaceIntoState],
 	)
 
 	const exportWorkspaceFile = useCallback(() => {
@@ -266,7 +475,7 @@ export function useWorkspaceFile() {
 			return
 		}
 		downloadWorkspaceFile(current, fileName ?? undefined)
-		if (!handleRef.current) {
+		if (storageModeRef.current === 'memory') {
 			setSaveStatus('saved')
 			setLastSavedAt(new Date().toISOString())
 		}
@@ -284,7 +493,7 @@ export function useWorkspaceFile() {
 				}
 				const updated = touchWorkspace(next)
 				latestWorkspaceRef.current = updated
-				if (handleRef.current) {
+				if (storageModeRef.current === 'file' || storageModeRef.current === 'indexeddb') {
 					scheduleAutoSave(updated)
 				} else {
 					setSaveStatus('pending')
@@ -300,10 +509,12 @@ export function useWorkspaceFile() {
 		clearScheduledSave()
 		pendingVersionRef.current = 0
 		handleRef.current = null
+		storageModeRef.current = null
+		activeWorkspaceIdRef.current = null
 		latestWorkspaceRef.current = null
 		setWorkspace(null)
 		setFileName(null)
-		setHasFileHandle(false)
+		setStorageMode(null)
 		setSaveStatus('idle')
 		setLastSavedAt(null)
 		setError(null)
@@ -314,7 +525,7 @@ export function useWorkspaceFile() {
 			saveStatus === 'pending' ||
 			saveStatus === 'saving' ||
 			saveStatus === 'error' ||
-			(workspace !== null && !hasFileHandle && saveStatus !== 'saved')
+			(workspace !== null && storageMode === 'memory' && saveStatus !== 'saved')
 
 		if (!shouldWarnOnUnload) {
 			return
@@ -328,17 +539,40 @@ export function useWorkspaceFile() {
 		return () => {
 			window.removeEventListener('beforeunload', handleBeforeUnload)
 		}
-	}, [hasFileHandle, saveStatus, workspace])
+	}, [saveStatus, storageMode, workspace])
 
 	useEffect(() => {
-		if (!isSupported) {
-			return
-		}
-
 		let cancelled = false
 
-		async function restoreLastWorkspace() {
+		async function initializeWorkspaces() {
 			try {
+				const list = await listIndexedDbWorkspaces()
+				if (cancelled) {
+					return
+				}
+				setIndexedDbWorkspaces(list)
+
+				const source = loadLastWorkspaceSource()
+				if (source?.kind === 'indexeddb') {
+					const loaded = await loadIndexedDbWorkspace(source.workspaceId)
+					if (cancelled) {
+						return
+					}
+					if (!loaded) {
+						clearLastWorkspaceSource()
+						setError(
+							'Could not load last browser workspace: it no longer exists in IndexedDB.',
+						)
+						return
+					}
+					loadWorkspaceIntoState(loaded, 'indexeddb', null, null, 'saved')
+					return
+				}
+
+				if (!isSupported) {
+					return
+				}
+
 				const handle = await loadLastWorkspaceHandle()
 				if (cancelled || !handle) {
 					return
@@ -352,6 +586,7 @@ export function useWorkspaceFile() {
 			} catch (err) {
 				if (!cancelled) {
 					void clearLastWorkspaceHandle()
+					clearLastWorkspaceSource()
 					setError(err instanceof Error ? err.message : 'Could not restore last workspace.')
 				}
 			} finally {
@@ -361,11 +596,11 @@ export function useWorkspaceFile() {
 			}
 		}
 
-		void restoreLastWorkspace()
+		void initializeWorkspaces()
 		return () => {
 			cancelled = true
 		}
-	}, [applyOpenHandleResult, isSupported])
+	}, [applyOpenHandleResult, isSupported, loadWorkspaceIntoState])
 
 	useEffect(() => {
 		return () => {
@@ -376,15 +611,21 @@ export function useWorkspaceFile() {
 	return {
 		workspace,
 		fileName,
-		hasFileHandle,
+		storageMode,
+		hasFileHandle: storageMode === 'file',
 		saveStatus,
 		lastSavedAt,
 		error,
 		isSupported,
 		isRestoring,
+		indexedDbWorkspaces,
 		pendingHandleFileName: pendingHandle?.fileName ?? null,
 		createNewWorkspace,
 		openWorkspace,
+		openIndexedDbWorkspace,
+		deleteIndexedDbWorkspaceById,
+		saveCurrentToIndexedDb,
+		saveCurrentToDiskFile,
 		resumeLastWorkspace,
 		dismissLastWorkspace,
 		dismissError,

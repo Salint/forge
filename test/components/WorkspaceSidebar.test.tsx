@@ -76,7 +76,7 @@ describe('WorkspaceSidebar', () => {
 		expect(onRenameWorkspace).toHaveBeenCalledWith('Studio')
 
 		// Footer buttons
-		await user.click(screen.getByRole('button', { name: /Open another file/i }))
+		await user.click(screen.getByRole('button', { name: /Open \.forge\.json file/i }))
 		await user.click(screen.getByRole('button', { name: /Export \.forge\.json/i }))
 		await user.click(screen.getByRole('button', { name: /Close workspace/i }))
 		expect(onOpenWorkspace).toHaveBeenCalled()
@@ -88,8 +88,11 @@ describe('WorkspaceSidebar', () => {
 		expect(githubLink).toHaveAttribute('target', '_blank')
 	})
 
-	it('renders save status variants accurately', () => {
+	it('renders save status variants and IndexedDB storage mode actions', async () => {
+		const user = userEvent.setup()
 		const ws = makeWorkspace({ projects: [] })
+		const onSaveToDiskFile = vi.fn()
+		const onSaveToIndexedDb = vi.fn()
 		const baseProps = {
 			workspace: ws,
 			activeProjectId: null,
@@ -103,16 +106,33 @@ describe('WorkspaceSidebar', () => {
 			onDeleteProject: vi.fn(),
 			onOpenWorkspace: vi.fn(),
 			onExportWorkspace: vi.fn(),
+			onSaveToIndexedDb,
+			onSaveToDiskFile,
 			onCloseWorkspace: vi.fn(),
 		}
 
 		const { rerender } = render(<WorkspaceSidebar {...baseProps} saveStatus="saving" />)
 		expect(screen.getByText('Saving…')).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: /Save to IndexedDB/i }))
+		expect(onSaveToIndexedDb).toHaveBeenCalled()
 
 		rerender(<WorkspaceSidebar {...baseProps} saveStatus="error" />)
 		expect(screen.getByText('Save failed')).toBeInTheDocument()
 
 		rerender(<WorkspaceSidebar {...baseProps} hasFileHandle={false} saveStatus="pending" />)
 		expect(screen.getByText('In-memory')).toBeInTheDocument()
+
+		rerender(
+			<WorkspaceSidebar
+				{...baseProps}
+				storageMode="indexeddb"
+				hasFileHandle={false}
+				saveStatus="saved"
+			/>,
+		)
+		expect(screen.getByText('Browser (IndexedDB)')).toBeInTheDocument()
+		expect(screen.getByText('Saved')).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: /Save as \.forge\.json/i }))
+		expect(onSaveToDiskFile).toHaveBeenCalled()
 	})
 })

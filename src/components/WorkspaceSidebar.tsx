@@ -1,6 +1,8 @@
 import {
 	Check,
+	Database,
 	Download,
+	FileJson,
 	FolderKanban,
 	FolderOpen,
 	Layers,
@@ -11,7 +13,7 @@ import {
 	X,
 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import type { SaveStatus } from '../hooks/useWorkspaceFile'
+import type { SaveStatus, StorageMode } from '../hooks/useWorkspaceFile'
 import type { EmbeddedIcon, Workspace } from '../types/workspace'
 import { EntityIcon } from './EntityIcon'
 import { GitHubLink } from './GitHubLink'
@@ -21,6 +23,7 @@ interface WorkspaceSidebarProps {
 	workspace: Workspace
 	activeProjectId: string | null
 	fileName: string | null
+	storageMode?: StorageMode | null
 	hasFileHandle: boolean
 	saveStatus: SaveStatus
 	isSupported: boolean
@@ -33,13 +36,20 @@ interface WorkspaceSidebarProps {
 	onDeleteProject: (projectId: string) => void
 	onOpenWorkspace: () => void
 	onExportWorkspace: () => void
+	onSaveToIndexedDb?: () => void
+	onSaveToDiskFile?: () => void
 	onCloseWorkspace: () => void
 	onIconError?: (message: string) => void
 	onCloseMobile?: () => void
 }
 
-function getStatusMeta(status: SaveStatus, hasFileHandle: boolean): { dot: string; label: string } {
-	if (!hasFileHandle) {
+function getStatusMeta(
+	status: SaveStatus,
+	hasFileHandle: boolean,
+	storageMode?: StorageMode | null,
+): { dot: string; label: string } {
+	const isPersisted = storageMode === 'indexeddb' || (storageMode ?? (hasFileHandle ? 'file' : 'memory')) === 'file'
+	if (!isPersisted) {
 		return status === 'saved'
 			? { dot: 'bg-emerald-400', label: 'Exported' }
 			: { dot: 'bg-amber-400', label: 'In-memory' }
@@ -63,6 +73,7 @@ export function WorkspaceSidebar({
 	workspace,
 	activeProjectId,
 	fileName,
+	storageMode,
 	hasFileHandle,
 	saveStatus,
 	isSupported,
@@ -75,6 +86,8 @@ export function WorkspaceSidebar({
 	onDeleteProject,
 	onOpenWorkspace,
 	onExportWorkspace,
+	onSaveToIndexedDb,
+	onSaveToDiskFile,
 	onCloseWorkspace,
 	onIconError,
 	onCloseMobile,
@@ -84,7 +97,8 @@ export function WorkspaceSidebar({
 	const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null)
 	const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
-	const statusMeta = getStatusMeta(saveStatus, hasFileHandle)
+	const resolvedMode: StorageMode = storageMode ?? (hasFileHandle ? 'file' : 'memory')
+	const statusMeta = getStatusMeta(saveStatus, hasFileHandle, resolvedMode)
 
 	const handleCreateProject = (event: FormEvent) => {
 		event.preventDefault()
@@ -132,9 +146,16 @@ export function WorkspaceSidebar({
 				</div>
 
 				<div className="mt-2 flex items-center justify-between gap-2 px-1 text-[11px] text-zinc-500">
-					<span className="truncate font-mono" title={fileName ?? undefined}>
-						{fileName ?? 'workspace.forge.json'}
-					</span>
+					{resolvedMode === 'indexeddb' ? (
+						<span className="inline-flex min-w-0 items-center gap-1 truncate text-zinc-400">
+							<Database className="h-3 w-3 shrink-0 text-indigo-400" />
+							<span className="truncate">Browser (IndexedDB)</span>
+						</span>
+					) : (
+						<span className="truncate font-mono" title={fileName ?? undefined}>
+							{fileName ?? 'workspace.forge.json'}
+						</span>
+					)}
 					<span className="inline-flex shrink-0 items-center gap-1.5 text-zinc-400">
 						<span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
 						{statusMeta.label}
@@ -305,13 +326,33 @@ export function WorkspaceSidebar({
 			</div>
 
 			<div className="space-y-1 border-t border-zinc-800/80 p-2.5">
+				{resolvedMode !== 'indexeddb' && onSaveToIndexedDb && (
+					<button
+						type="button"
+						onClick={onSaveToIndexedDb}
+						className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-200"
+					>
+						<Database className="h-3.5 w-3.5" />
+						Save to IndexedDB
+					</button>
+				)}
+				{resolvedMode === 'indexeddb' && isSupported && onSaveToDiskFile && (
+					<button
+						type="button"
+						onClick={onSaveToDiskFile}
+						className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-200"
+					>
+						<FileJson className="h-3.5 w-3.5" />
+						Save as .forge.json
+					</button>
+				)}
 				<button
 					type="button"
 					onClick={onOpenWorkspace}
 					className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-200"
 				>
 					<FolderOpen className="h-3.5 w-3.5" />
-					{isSupported ? 'Open another file' : 'Import another file'}
+					{isSupported ? 'Open .forge.json file' : 'Import .forge.json file'}
 				</button>
 				<button
 					type="button"

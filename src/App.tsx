@@ -1,8 +1,10 @@
 import { Layers, X } from 'lucide-react'
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { AgentPanel } from './components/AgentPanel'
 import { KanbanBoard } from './components/KanbanBoard'
 import { WelcomeView } from './components/WelcomeView'
 import { WorkspaceSidebar } from './components/WorkspaceSidebar'
+import { useOllamaAgent } from './hooks/useOllamaAgent'
 import { useWorkspaceFile } from './hooks/useWorkspaceFile'
 import {
 	addColumn,
@@ -26,14 +28,20 @@ export function App() {
 	const {
 		workspace,
 		fileName,
+		storageMode,
 		hasFileHandle,
 		saveStatus,
 		error,
 		isSupported,
 		isRestoring,
+		indexedDbWorkspaces,
 		pendingHandleFileName,
 		createNewWorkspace,
 		openWorkspace,
+		openIndexedDbWorkspace,
+		deleteIndexedDbWorkspaceById,
+		saveCurrentToIndexedDb,
+		saveCurrentToDiskFile,
 		resumeLastWorkspace,
 		dismissLastWorkspace,
 		dismissError,
@@ -46,12 +54,32 @@ export function App() {
 
 	const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
 	const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+	const [isAgentOpen, setIsAgentOpen] = useState(false)
 	const fileInputRef = useRef<HTMLInputElement | null>(null)
 
 	const activeProject =
 		workspace?.projects.find((project) => project.id === selectedProjectId) ??
 		workspace?.projects[0] ??
 		null
+
+	const agent = useOllamaAgent({
+		workspace,
+		activeProjectId: activeProject?.id ?? null,
+		updateWorkspace,
+		onSelectProject: setSelectedProjectId,
+	})
+
+	useEffect(() => {
+		if (!workspace) return
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') {
+				event.preventDefault()
+				setIsAgentOpen((prev) => !prev)
+			}
+		}
+		window.addEventListener('keydown', handleKeyDown)
+		return () => window.removeEventListener('keydown', handleKeyDown)
+	}, [workspace])
 
 	const handleOpenWorkspaceTrigger = () => {
 		if (isSupported) {
@@ -85,7 +113,9 @@ export function App() {
 
 	const handleCloseWorkspace = async () => {
 		setMobileSidebarOpen(false)
+		setIsAgentOpen(false)
 		setSelectedProjectId(null)
+		agent.clearChat()
 		await closeWorkspace()
 	}
 
@@ -101,8 +131,9 @@ export function App() {
 
 			{!isSupported && (
 				<div className="shrink-0 border-b border-amber-500/30 bg-amber-950/40 px-4 py-2 text-xs text-amber-200">
-					Direct disk auto-save requires a Chromium browser (Chrome, Edge, Arc, Brave). You can
-					still import and export <code className="font-mono">.forge.json</code> files manually.
+					Direct disk auto-save requires a Chromium browser (Chrome, Edge, Arc, Brave). Use
+					Browser (IndexedDB) for automatic local saving, or import and export{' '}
+					<code className="font-mono">.forge.json</code> files manually.
 				</div>
 			)}
 
@@ -131,6 +162,9 @@ export function App() {
 				<WelcomeView
 					isSupported={isSupported}
 					pendingFileName={pendingHandleFileName}
+					indexedDbWorkspaces={indexedDbWorkspaces}
+					onOpenIndexedDbWorkspace={(id) => void openIndexedDbWorkspace(id)}
+					onDeleteIndexedDbWorkspace={(id) => void deleteIndexedDbWorkspaceById(id)}
 					onResumeLastWorkspace={() => void resumeLastWorkspace()}
 					onDismissLastWorkspace={dismissLastWorkspace}
 					onOpenWorkspace={handleOpenWorkspaceTrigger}
@@ -143,6 +177,7 @@ export function App() {
 							workspace,
 							activeProjectId: activeProject?.id ?? null,
 							fileName,
+							storageMode,
 							hasFileHandle,
 							saveStatus,
 							isSupported,
@@ -161,6 +196,8 @@ export function App() {
 							onDeleteProject: handleDeleteProject,
 							onOpenWorkspace: handleOpenWorkspaceTrigger,
 							onExportWorkspace: exportWorkspaceFile,
+							onSaveToIndexedDb: () => void saveCurrentToIndexedDb(),
+							onSaveToDiskFile: () => void saveCurrentToDiskFile(),
 							onCloseWorkspace: () => void handleCloseWorkspace(),
 							onIconError: reportError,
 						}
@@ -229,7 +266,33 @@ export function App() {
 								moveTicket(prev, projectId, sourceColumnId, ticketId, targetColumnId, targetIndex),
 							)
 						}
+						isAgentOpen={isAgentOpen}
+						onToggleAgent={() => setIsAgentOpen((prev) => !prev)}
 					/>
+
+					{isAgentOpen && (
+						<AgentPanel
+							baseUrl={agent.baseUrl}
+							onChangeBaseUrl={agent.setBaseUrl}
+							model={agent.model}
+							onChangeModel={agent.setModel}
+							availableModels={agent.availableModels}
+							isLoadingModels={agent.isLoadingModels}
+							modelsError={agent.modelsError}
+							isCorsError={agent.isCorsError}
+							onRefreshModels={() => void agent.refreshModels()}
+							messages={agent.messages}
+							isRunning={agent.isRunning}
+							pendingApproval={agent.pendingApproval}
+							error={agent.error}
+							onSendMessage={(message) => void agent.sendMessage(message)}
+							onStop={agent.stop}
+							onClearChat={agent.clearChat}
+							onApprovePendingTool={() => void agent.approvePendingTool()}
+							onDenyPendingTool={() => void agent.denyPendingTool()}
+							onClose={() => setIsAgentOpen(false)}
+						/>
+					)}
 				</div>
 			)}
 		</div>
