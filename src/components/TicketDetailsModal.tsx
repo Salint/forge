@@ -101,6 +101,7 @@ type ToolbarAction =
 interface ToolbarItem {
 	id: string
 	label: string
+	shortcut?: string
 	icon: ReactNode
 	action: ToolbarAction
 	dividerAfter?: boolean
@@ -123,12 +124,14 @@ const TOOLBAR_ITEMS: ToolbarItem[] = [
 	{
 		id: 'bold',
 		label: 'Bold',
+		shortcut: 'Cmd/Ctrl+B',
 		icon: <Bold className="h-3.5 w-3.5" />,
 		action: { kind: 'wrap', prefix: '**', suffix: '**', placeholder: 'bold' },
 	},
 	{
 		id: 'italic',
 		label: 'Italic',
+		shortcut: 'Cmd/Ctrl+I',
 		icon: <Italic className="h-3.5 w-3.5" />,
 		action: { kind: 'wrap', prefix: '*', suffix: '*', placeholder: 'italic' },
 	},
@@ -179,6 +182,7 @@ const TOOLBAR_ITEMS: ToolbarItem[] = [
 	{
 		id: 'link',
 		label: 'Markdown link',
+		shortcut: 'Cmd/Ctrl+K',
 		icon: <Link className="h-3.5 w-3.5" />,
 		action: { kind: 'wrap', prefix: '[', suffix: '](https://)', placeholder: 'link text' },
 	},
@@ -342,6 +346,25 @@ export function TicketDetailsModal({
 	}
 
 	const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+			const lower = event.key.toLowerCase()
+			if (lower === 'b') {
+				event.preventDefault()
+				applyInlineWrap('**', '**', 'bold')
+				return
+			}
+			if (lower === 'i') {
+				event.preventDefault()
+				applyInlineWrap('*', '*', 'italic')
+				return
+			}
+			if (lower === 'k') {
+				event.preventDefault()
+				applyInlineWrap('[', '](https://)', 'link text')
+				return
+			}
+		}
+
 		if (event.key !== 'Enter' || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
 			return
 		}
@@ -493,7 +516,7 @@ export function TicketDetailsModal({
 												<button
 													type="button"
 													onClick={() => runToolbarAction(item.action)}
-													title={item.label}
+													title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
 													aria-label={item.label}
 													className="cursor-pointer rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
 												>

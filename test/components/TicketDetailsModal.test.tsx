@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -100,5 +100,26 @@ describe('TicketDetailsModal', () => {
 		// Close button closes dialog
 		await user.click(screen.getByRole('button', { name: 'Close ticket details' }))
 		expect(onClose).toHaveBeenCalledTimes(1)
+	})
+
+	it('applies Cmd/Ctrl+B, I, and K Markdown formatting shortcuts in Write mode', async () => {
+		const user = userEvent.setup()
+		const initial = makeTicket({ title: 'Shortcuts task', description: '' })
+
+		render(<ControlledModalHarness initialTicket={initial} />)
+		const textarea = screen.getByPlaceholderText(/Write specs/i) as HTMLTextAreaElement
+		await user.type(textarea, 'word')
+
+		textarea.setSelectionRange(0, 4)
+		fireEvent.keyDown(textarea, { key: 'b', ctrlKey: true })
+		expect(textarea.value).toBe('**word**')
+
+		textarea.setSelectionRange(2, 6)
+		fireEvent.keyDown(textarea, { key: 'i', ctrlKey: true })
+		expect(textarea.value).toBe('***word***')
+
+		textarea.setSelectionRange(10, 10)
+		fireEvent.keyDown(textarea, { key: 'k', ctrlKey: true })
+		expect(textarea.value).toBe('***word***[link text](https://)')
 	})
 })
