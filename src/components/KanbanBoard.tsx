@@ -3,6 +3,8 @@ import {
 	Bot,
 	Calendar,
 	Check,
+	ChevronsLeft,
+	ChevronsRight,
 	FolderKanban,
 	FolderPlus,
 	GripVertical,
@@ -113,6 +115,15 @@ export function KanbanBoard({
 	const [ticketDraft, setTicketDraft] = useState('')
 	const [openTicketId, setOpenTicketId] = useState<string | null>(null)
 	const [searchQuery, setSearchQuery] = useState('')
+	const [collapsedColumnIds, setCollapsedColumnIds] = useState<string[]>([])
+
+	const toggleColumnCollapsed = (columnId: string) => {
+		setCollapsedColumnIds((prev) =>
+			prev.includes(columnId)
+				? prev.filter((id) => id !== columnId)
+				: [...prev, columnId],
+		)
+	}
 
 	const [draggedTicket, setDraggedTicket] = useState<DraggedTicket | null>(null)
 	const [dragVisualTicketId, setDragVisualTicketId] = useState<string | null>(null)
@@ -647,6 +658,7 @@ export function KanbanBoard({
 							columnDropRawIndex === columnIndex + 1 && columnIndex === project.columns.length - 1
 						const isColumnDragging = draggedColumnId === column.id
 						const isDropActiveColumn = ticketDropTarget?.columnId === column.id
+						const isCollapsed = collapsedColumnIds.includes(column.id)
 						const visibleEntries = column.tickets
 							.map((ticket, rawIndex) => ({ ticket, rawIndex }))
 							.filter(({ ticket }) => ticketMatchesFilter(ticket))
@@ -668,7 +680,9 @@ export function KanbanBoard({
 										handleTicketDrop(event, column.id, column.tickets.length)
 									}
 								}}
-								className={`relative flex max-h-full w-76 shrink-0 flex-col rounded-xl border transition ${
+								className={`relative flex max-h-full shrink-0 flex-col rounded-xl border transition ${
+									isCollapsed ? 'w-12 items-center py-3' : 'w-76'
+								} ${
 									isDropActiveColumn
 										? 'border-indigo-500/40 bg-zinc-900/75'
 										: 'border-zinc-800/80 bg-zinc-900/45'
@@ -687,77 +701,118 @@ export function KanbanBoard({
 									/>
 								)}
 
-								<div className="group/col flex items-center gap-1.5 px-3 pt-3 pb-2">
-									<button
-										type="button"
-										draggable
-										onDragStart={(event) => handleColumnDragStart(event, column.id)}
-										onDragEnd={clearColumnDrag}
-										aria-label={`Reorder column ${column.title}`}
-										title="Drag to reorder column"
-										className="drag-handle cursor-grab rounded p-0.5 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-300 active:cursor-grabbing"
-									>
-										<GripVertical className="h-3.5 w-3.5" />
-									</button>
-
-									<div className="min-w-0 flex-1">
-										<InlineText
-											value={column.title}
-											onCommit={(nextTitle) => onRenameColumn(project.id, column.id, nextTitle)}
-											ariaLabel="Column title"
-											className="text-xs font-semibold tracking-wide text-zinc-200"
-											inputClassName="text-xs font-semibold"
-										/>
-									</div>
-
-									<span className="rounded-full bg-zinc-800/80 px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 tabular-nums">
-										{isFiltering
-											? `${visibleEntries.length}/${column.tickets.length}`
-											: column.tickets.length}
-									</span>
-
-									{isConfirmingDelete ? (
-										<div className="flex items-center gap-0.5">
-											<button
-												type="button"
-												aria-label={`Confirm delete column ${column.title}`}
-												onClick={() => {
-													setConfirmDeleteColumnId(null)
-													onDeleteColumn(project.id, column.id)
-												}}
-												className="cursor-pointer rounded p-1 text-red-400 hover:bg-red-500/20"
-												title="Confirm delete column"
-											>
-												<Check className="h-3.5 w-3.5" />
-											</button>
-											<button
-												type="button"
-												aria-label="Cancel delete column"
-												onClick={() => setConfirmDeleteColumnId(null)}
-												className="cursor-pointer rounded p-1 text-zinc-400 hover:bg-zinc-800"
-												title="Cancel"
-											>
-												<X className="h-3.5 w-3.5" />
-											</button>
-										</div>
-									) : (
+								{isCollapsed ? (
+									<div className="flex flex-1 flex-col items-center gap-3 overflow-hidden">
 										<button
 											type="button"
-											aria-label={`Delete column ${column.title}`}
-											onClick={() => {
-												if (column.tickets.length === 0) {
-													onDeleteColumn(project.id, column.id)
-												} else {
-													setConfirmDeleteColumnId(column.id)
-												}
-											}}
-											className="cursor-pointer rounded p-1 text-zinc-600 opacity-0 transition group-hover/col:opacity-100 hover:bg-red-500/15 hover:text-red-400 focus-visible:opacity-100"
-											title="Delete column"
+											onClick={() => toggleColumnCollapsed(column.id)}
+											aria-label={`Expand column ${column.title}`}
+											aria-expanded={false}
+											title={`Expand ${column.title}`}
+											className="cursor-pointer rounded p-1 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
 										>
-											<Trash2 className="h-3.5 w-3.5" />
+											<ChevronsRight className="h-3.5 w-3.5" />
 										</button>
-									)}
-								</div>
+
+										<span className="rounded-full bg-zinc-800/80 px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 tabular-nums">
+											{isFiltering
+												? `${visibleEntries.length}/${column.tickets.length}`
+												: column.tickets.length}
+										</span>
+
+										<button
+											type="button"
+											onClick={() => toggleColumnCollapsed(column.id)}
+											title={`Expand ${column.title}`}
+											className="flex min-h-0 flex-1 cursor-pointer items-start justify-center pt-1 text-xs font-semibold tracking-wide text-zinc-400 transition hover:text-zinc-200 [writing-mode:vertical-rl] rotate-180"
+										>
+											<span className="truncate">{column.title}</span>
+										</button>
+									</div>
+								) : (
+									<>
+										<div className="group/col flex items-center gap-1.5 px-3 pt-3 pb-2">
+											<button
+												type="button"
+												draggable
+												onDragStart={(event) => handleColumnDragStart(event, column.id)}
+												onDragEnd={clearColumnDrag}
+												aria-label={`Reorder column ${column.title}`}
+												title="Drag to reorder column"
+												className="drag-handle cursor-grab rounded p-0.5 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-300 active:cursor-grabbing"
+											>
+												<GripVertical className="h-3.5 w-3.5" />
+											</button>
+
+											<div className="min-w-0 flex-1">
+												<InlineText
+													value={column.title}
+													onCommit={(nextTitle) => onRenameColumn(project.id, column.id, nextTitle)}
+													ariaLabel="Column title"
+													className="text-xs font-semibold tracking-wide text-zinc-200"
+													inputClassName="text-xs font-semibold"
+												/>
+											</div>
+
+											<span className="rounded-full bg-zinc-800/80 px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 tabular-nums">
+												{isFiltering
+													? `${visibleEntries.length}/${column.tickets.length}`
+													: column.tickets.length}
+											</span>
+
+											<button
+												type="button"
+												onClick={() => toggleColumnCollapsed(column.id)}
+												aria-label={`Collapse column ${column.title}`}
+												aria-expanded={true}
+												title="Collapse column"
+												className="cursor-pointer rounded p-1 text-zinc-600 opacity-0 transition group-hover/col:opacity-100 hover:bg-zinc-800 hover:text-zinc-300 focus-visible:opacity-100"
+											>
+												<ChevronsLeft className="h-3.5 w-3.5" />
+											</button>
+
+											{isConfirmingDelete ? (
+												<div className="flex items-center gap-0.5">
+													<button
+														type="button"
+														aria-label={`Confirm delete column ${column.title}`}
+														onClick={() => {
+															setConfirmDeleteColumnId(null)
+															onDeleteColumn(project.id, column.id)
+														}}
+														className="cursor-pointer rounded p-1 text-red-400 hover:bg-red-500/20"
+														title="Confirm delete column"
+													>
+														<Check className="h-3.5 w-3.5" />
+													</button>
+													<button
+														type="button"
+														aria-label="Cancel delete column"
+														onClick={() => setConfirmDeleteColumnId(null)}
+														className="cursor-pointer rounded p-1 text-zinc-400 hover:bg-zinc-800"
+														title="Cancel"
+													>
+														<X className="h-3.5 w-3.5" />
+													</button>
+												</div>
+											) : (
+												<button
+													type="button"
+													aria-label={`Delete column ${column.title}`}
+													onClick={() => {
+														if (column.tickets.length === 0) {
+															onDeleteColumn(project.id, column.id)
+														} else {
+															setConfirmDeleteColumnId(column.id)
+														}
+													}}
+													className="cursor-pointer rounded p-1 text-zinc-600 opacity-0 transition group-hover/col:opacity-100 hover:bg-red-500/15 hover:text-red-400 focus-visible:opacity-100"
+													title="Delete column"
+												>
+													<Trash2 className="h-3.5 w-3.5" />
+												</button>
+											)}
+										</div>
 
 								<div
 									onDragOver={(event) =>
@@ -1026,6 +1081,8 @@ export function KanbanBoard({
 										</button>
 									)}
 								</div>
+							</>
+						)}
 							</section>
 						)
 					})}

@@ -228,4 +228,60 @@ describe('KanbanBoard', () => {
 		await user.click(screen.getByRole('button', { name: 'Clear filter' }))
 		expect(screen.getByText('Refactor header')).toBeInTheDocument()
 	})
+
+	it('collapses and expands a column while preserving drag-and-drop targets', async () => {
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+		const onMoveTicket = vi.fn()
+		const project = makeProject({
+			id: 'p1',
+			name: 'Core',
+			columns: [
+				makeColumn({
+					id: 'c1',
+					title: 'Todo',
+					tickets: [makeTicket({ id: 't1', title: 'Task A' })],
+				}),
+				makeColumn({
+					id: 'c2',
+					title: 'Done',
+					tickets: [makeTicket({ id: 't2', title: 'Completed task' })],
+				}),
+			],
+		})
+
+		render(
+			<KanbanBoard
+				project={project}
+				hasAnyProjects
+				onOpenMobileSidebar={vi.fn()}
+				onCreateProject={vi.fn()}
+				onRenameProject={vi.fn()}
+				onAddColumn={vi.fn()}
+				onRenameColumn={vi.fn()}
+				onDeleteColumn={vi.fn()}
+				onReorderColumn={vi.fn()}
+				onAddTicket={vi.fn()}
+				onUpdateTicket={vi.fn()}
+				onDeleteTicket={vi.fn()}
+				onMoveTicket={onMoveTicket}
+			/>,
+		)
+
+		await user.click(screen.getByRole('button', { name: 'Collapse column Done' }))
+		expect(screen.queryByText('Completed task')).not.toBeInTheDocument()
+		const expandBtn = screen.getByRole('button', { name: 'Expand column Done' })
+		expect(expandBtn).toBeInTheDocument()
+
+		// Can still drop a ticket onto the collapsed column
+		const card = screen.getByText('Task A').closest('article')!
+		const collapsedSection = expandBtn.closest('section')!
+		const dt = createDataTransfer()
+		fireEvent.dragStart(card, { dataTransfer: dt })
+		fireEvent.dragOver(collapsedSection, { dataTransfer: dt })
+		fireEvent.drop(collapsedSection, { dataTransfer: dt })
+		expect(onMoveTicket).toHaveBeenCalledWith('p1', 'c1', 't1', 'c2', 1)
+
+		await user.click(expandBtn)
+		expect(screen.getByText('Completed task')).toBeInTheDocument()
+	})
 })
