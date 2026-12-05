@@ -180,4 +180,52 @@ describe('KanbanBoard', () => {
 		await user.click(screen.getByRole('button', { name: 'Urgent' }))
 		expect(onUpdateTicket).toHaveBeenCalledWith('p1', 'c1', 't1', { importance: 'urgent' })
 	})
+
+	it('filters tickets by title, label, or importance via quick search and "/" shortcut', async () => {
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+		const project = makeProject({
+			id: 'p1',
+			name: 'Core',
+			columns: [
+				makeColumn({
+					id: 'c1',
+					title: 'Todo',
+					tickets: [
+						makeTicket({ id: 't1', title: 'Fix billing', labels: ['payments'], importance: 'urgent' }),
+						makeTicket({ id: 't2', title: 'Refactor header', labels: ['ui'], importance: 'low' }),
+					],
+				}),
+			],
+		})
+
+		render(
+			<KanbanBoard
+				project={project}
+				hasAnyProjects
+				onOpenMobileSidebar={vi.fn()}
+				onCreateProject={vi.fn()}
+				onRenameProject={vi.fn()}
+				onAddColumn={vi.fn()}
+				onRenameColumn={vi.fn()}
+				onDeleteColumn={vi.fn()}
+				onReorderColumn={vi.fn()}
+				onAddTicket={vi.fn()}
+				onUpdateTicket={vi.fn()}
+				onDeleteTicket={vi.fn()}
+				onMoveTicket={vi.fn()}
+			/>,
+		)
+
+		await user.keyboard('/')
+		const filterInput = screen.getByLabelText('Filter tickets')
+		expect(filterInput).toHaveFocus()
+
+		await user.type(filterInput, 'payments')
+		expect(screen.getByText('Fix billing')).toBeInTheDocument()
+		expect(screen.queryByText('Refactor header')).not.toBeInTheDocument()
+		expect(screen.getByText('1/2')).toBeInTheDocument()
+
+		await user.click(screen.getByRole('button', { name: 'Clear filter' }))
+		expect(screen.getByText('Refactor header')).toBeInTheDocument()
+	})
 })

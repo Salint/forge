@@ -11,10 +11,18 @@ import {
 	Menu,
 	MessageSquare,
 	Plus,
+	Search,
 	Trash2,
 	X,
 } from 'lucide-react'
-import { useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
+import {
+	useEffect,
+	useRef,
+	useState,
+	type DragEvent,
+	type FormEvent,
+	type KeyboardEvent,
+} from 'react'
 import { formatDueDateLabel, getDueDateState } from '../lib/dates'
 import { IMPORTANCE_META } from '../lib/importance'
 import { getLabelBadgeClass } from '../lib/labels'
@@ -102,6 +110,7 @@ export function KanbanBoard({
 	const [addingTicketColumnId, setAddingTicketColumnId] = useState<string | null>(null)
 	const [ticketDraft, setTicketDraft] = useState('')
 	const [openTicketId, setOpenTicketId] = useState<string | null>(null)
+	const [searchQuery, setSearchQuery] = useState('')
 
 	const [draggedTicket, setDraggedTicket] = useState<DraggedTicket | null>(null)
 	const [dragVisualTicketId, setDragVisualTicketId] = useState<string | null>(null)
@@ -112,6 +121,30 @@ export function KanbanBoard({
 
 	const [liveAnnouncement, setLiveAnnouncement] = useState('')
 	const ticketInputRef = useRef<HTMLInputElement | null>(null)
+	const searchInputRef = useRef<HTMLInputElement | null>(null)
+
+	useEffect(() => {
+		if (!project) return
+		const handleGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
+			if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || openTicketId) {
+				return
+			}
+			const target = event.target as HTMLElement | null
+			if (
+				target &&
+				(target.tagName === 'INPUT' ||
+					target.tagName === 'TEXTAREA' ||
+					target.tagName === 'SELECT' ||
+					target.isContentEditable)
+			) {
+				return
+			}
+			event.preventDefault()
+			searchInputRef.current?.focus()
+		}
+		window.addEventListener('keydown', handleGlobalKeyDown)
+		return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+	}, [project, openTicketId])
 
 	const clearTicketDrag = () => {
 		setDraggedTicket(null)
@@ -429,6 +462,23 @@ export function KanbanBoard({
 	}
 
 	const totalTickets = project.columns.reduce((sum, col) => sum + col.tickets.length, 0)
+	const normalizedQuery = searchQuery.trim().toLowerCase()
+	const isFiltering = normalizedQuery.length > 0
+	const ticketMatchesFilter = (ticket: Project['columns'][number]['tickets'][number]) => {
+		if (!normalizedQuery) return true
+		return (
+			ticket.title.toLowerCase().includes(normalizedQuery) ||
+			ticket.description.toLowerCase().includes(normalizedQuery) ||
+			ticket.labels.some((label) => label.toLowerCase().includes(normalizedQuery)) ||
+			(ticket.importance !== 'none' && ticket.importance.toLowerCase().includes(normalizedQuery))
+		)
+	}
+	const matchingTickets = isFiltering
+		? project.columns.reduce(
+				(sum, col) => sum + col.tickets.filter(ticketMatchesFilter).length,
+				0,
+			)
+		: totalTickets
 
 	let selectedTicketEntry: {
 		column: (typeof project.columns)[number]
@@ -485,11 +535,41 @@ export function KanbanBoard({
 
 					<span className="hidden rounded-full border border-zinc-800 bg-zinc-900/80 px-2 py-0.5 text-[11px] text-zinc-400 sm:inline-flex">
 						{project.columns.length} {project.columns.length === 1 ? 'column' : 'columns'} ·{' '}
-						{totalTickets} {totalTickets === 1 ? 'ticket' : 'tickets'}
+						{isFiltering
+							? `${matchingTickets}/${totalTickets} matching`
+							: `${totalTickets} ${totalTickets === 1 ? 'ticket' : 'tickets'}`}
 					</span>
 				</div>
 
 				<div className="flex items-center gap-2">
+					<div className="relative hidden sm:block">
+						<Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+						<input
+							ref={searchInputRef}
+							type="search"
+							value={searchQuery}
+							onChange={(event) => setSearchQuery(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === 'Escape') {
+									setSearchQuery('')
+									searchInputRef.current?.blur()
+								}
+							}}
+							aria-label="Filter tickets"
+							placeholder="Filter tickets… (/)"
+							className="w-44 rounded-md border border-zinc-800 bg-zinc-900/80 py-1 pr-6 pl-8 text-xs text-zinc-100 placeholder:text-zinc-500 focus:w-56 focus:border-indigo-500/60 focus:outline-none"
+						/>
+						{isFiltering && (
+							<button
+								type="button"
+								onClick={() => setSearchQuery('')}
+								aria-label="Clear filter"
+								className="absolute top-1/2 right-1.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+							>
+								<X className="h-3 w-3" />
+							</button>
+						)}
+					</div>
 					{addingColumn ? (
 						<form onSubmit={handleCreateColumn} className="flex items-center gap-1.5">
 							<input
@@ -565,6 +645,9 @@ export function KanbanBoard({
 							columnDropRawIndex === columnIndex + 1 && columnIndex === project.columns.length - 1
 						const isColumnDragging = draggedColumnId === column.id
 						const isDropActiveColumn = ticketDropTarget?.columnId === column.id
+						const visibleEntries = column.tickets
+							.map((ticket, rawIndex) => ({ ticket, rawIndex }))
+							.filter(({ ticket }) => ticketMatchesFilter(ticket))
 
 						return (
 							<section
@@ -626,7 +709,9 @@ export function KanbanBoard({
 									</div>
 
 									<span className="rounded-full bg-zinc-800/80 px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 tabular-nums">
-										{column.tickets.length}
+										{isFiltering
+											? `${visibleEntries.length}/${column.tickets.length}`
+											: column.tickets.length}
 									</span>
 
 									{isConfirmingDelete ? (
@@ -685,6 +770,12 @@ export function KanbanBoard({
 										</div>
 									)}
 
+									{column.tickets.length > 0 && visibleEntries.length === 0 && !draggedTicket && (
+										<div className="rounded-lg border border-dashed border-zinc-800/70 px-3 py-5 text-center text-xs text-zinc-500">
+											No matching tickets
+										</div>
+									)}
+
 									{column.tickets.length === 0 && draggedTicket && (
 										<div
 											className={`rounded-lg border border-dashed px-3 py-5 text-center text-xs transition ${
@@ -697,7 +788,7 @@ export function KanbanBoard({
 										</div>
 									)}
 
-									{column.tickets.map((ticket, ticketIndex) => {
+									{visibleEntries.map(({ ticket, rawIndex: ticketIndex }, visibleIdx) => {
 										const isDraggingThis = dragVisualTicketId === ticket.id
 										const showDropBefore =
 											ticketDropTarget?.columnId === column.id &&
@@ -705,7 +796,7 @@ export function KanbanBoard({
 										const showDropAfter =
 											ticketDropTarget?.columnId === column.id &&
 											ticketDropTarget.index === column.tickets.length &&
-											ticketIndex === column.tickets.length - 1
+											visibleIdx === visibleEntries.length - 1
 										const checklist = ticket.description
 											? getChecklistProgress(ticket.description)
 											: null
