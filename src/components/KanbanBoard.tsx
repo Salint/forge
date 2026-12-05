@@ -64,6 +64,7 @@ interface KanbanBoardProps {
 		patch: TicketPatch,
 	) => void
 	onDeleteTicket: (projectId: string, columnId: string, ticketId: string) => void
+	onDuplicateTicket?: (projectId: string, columnId: string, ticketId: string) => void
 	onMoveTicket: (
 		projectId: string,
 		sourceColumnId: string,
@@ -99,6 +100,7 @@ export function KanbanBoard({
 	onAddTicket,
 	onUpdateTicket,
 	onDeleteTicket,
+	onDuplicateTicket,
 	onMoveTicket,
 	isAgentOpen = false,
 	onToggleAgent,
@@ -1072,6 +1074,16 @@ export function KanbanBoard({
 							targetColumn.tickets.length,
 						)
 					}}
+					onDuplicateTicket={
+						onDuplicateTicket
+							? () =>
+									onDuplicateTicket(
+										project.id,
+										selectedTicketEntry.column.id,
+										selectedTicketEntry.ticket.id,
+									)
+							: undefined
+					}
 					onDeleteTicket={() => {
 						onDeleteTicket(
 							project.id,

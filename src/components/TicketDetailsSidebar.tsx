@@ -2,6 +2,7 @@ import {
 	Calendar,
 	Check,
 	Copy,
+	CopyPlus,
 	ExternalLink,
 	Gauge,
 	Link2,
@@ -34,6 +35,7 @@ interface TicketDetailsSidebarProps {
 	projectLabels: string[]
 	onUpdateTicket: (patch: TicketPatch) => void
 	onMoveToColumn: (targetColumnId: string) => void
+	onDuplicateTicket?: () => void
 	onDeleteTicket: () => void
 }
 
@@ -44,6 +46,7 @@ export function TicketDetailsSidebar({
 	projectLabels,
 	onUpdateTicket,
 	onMoveToColumn,
+	onDuplicateTicket,
 	onDeleteTicket,
 }: TicketDetailsSidebarProps) {
 	const [labelDraft, setLabelDraft] = useState('')
@@ -53,6 +56,7 @@ export function TicketDetailsSidebar({
 	const [linkError, setLinkError] = useState<string | null>(null)
 	const [confirmDelete, setConfirmDelete] = useState(false)
 	const [copiedId, setCopiedId] = useState(false)
+	const [duplicated, setDuplicated] = useState(false)
 
 	const dueState = ticket.dueDate ? getDueDateState(ticket.dueDate) : null
 	const suggestedLabels = projectLabels.filter(
@@ -94,6 +98,13 @@ export function TicketDetailsSidebar({
 		void navigator.clipboard?.writeText(ticket.id)
 		setCopiedId(true)
 		window.setTimeout(() => setCopiedId(false), 1500)
+	}
+
+	const handleDuplicate = () => {
+		if (!onDuplicateTicket) return
+		onDuplicateTicket()
+		setDuplicated(true)
+		window.setTimeout(() => setDuplicated(false), 1500)
 	}
 
 	return (
@@ -424,7 +435,27 @@ export function TicketDetailsSidebar({
 					<span className="text-zinc-400">{formatDateTimeLabel(ticket.updatedAt)}</span>
 				</div>
 
-				<div className="pt-2">
+				<div className="space-y-2 pt-2">
+					{onDuplicateTicket && (
+						<button
+							type="button"
+							onClick={handleDuplicate}
+							className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100"
+						>
+							{duplicated ? (
+								<>
+									<Check className="h-3.5 w-3.5 text-emerald-400" />
+									Duplicated
+								</>
+							) : (
+								<>
+									<CopyPlus className="h-3.5 w-3.5" />
+									Duplicate ticket
+								</>
+							)}
+						</button>
+					)}
+
 					{confirmDelete ? (
 						<div className="flex items-center justify-between rounded-lg border border-red-500/30 bg-red-950/30 px-2.5 py-1.5 text-xs">
 							<span className="text-red-300">Delete ticket?</span>

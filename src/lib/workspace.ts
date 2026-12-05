@@ -715,6 +715,52 @@ export function deleteTicket(
 	)
 }
 
+export function duplicateTicket(
+	workspace: Workspace,
+	projectId: string,
+	columnId: string,
+	ticketId: string,
+): Workspace {
+	return mapProject(workspace, projectId, (project) =>
+		mapColumn(project, columnId, (column) => {
+			const sourceIndex = column.tickets.findIndex((ticket) => ticket.id === ticketId)
+			if (sourceIndex === -1) {
+				return column
+			}
+
+			const source = column.tickets[sourceIndex]
+			const timestamp = nowIso()
+			const cloned: Ticket = {
+				...source,
+				id: crypto.randomUUID(),
+				title: `${source.title} (copy)`,
+				labels: [...source.labels],
+				subtasks: source.subtasks.map((subtask) => ({
+					...subtask,
+					id: crypto.randomUUID(),
+				})),
+				links: source.links.map((link) => ({
+					...link,
+					id: crypto.randomUUID(),
+				})),
+				notes: source.notes.map((note) => ({
+					...note,
+					id: crypto.randomUUID(),
+				})),
+				createdAt: timestamp,
+				updatedAt: timestamp,
+			}
+
+			const nextTickets = [...column.tickets]
+			nextTickets.splice(sourceIndex + 1, 0, cloned)
+			return {
+				...column,
+				tickets: nextTickets,
+			}
+		}),
+	)
+}
+
 export function moveTicket(
 	workspace: Workspace,
 	projectId: string,

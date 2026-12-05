@@ -37,6 +37,7 @@ interface TicketDetailsModalProps {
 	onClose: () => void
 	onUpdateTicket: (patch: TicketPatch) => void
 	onMoveToColumn: (targetColumnId: string) => void
+	onDuplicateTicket?: () => void
 	onDeleteTicket: () => void
 }
 
@@ -201,6 +202,7 @@ export function TicketDetailsModal({
 	onClose,
 	onUpdateTicket,
 	onMoveToColumn,
+	onDuplicateTicket,
 	onDeleteTicket,
 }: TicketDetailsModalProps) {
 	const dialogRef = useRef<HTMLDialogElement | null>(null)
@@ -564,6 +566,7 @@ export function TicketDetailsModal({
 					projectLabels={projectLabels}
 					onUpdateTicket={onUpdateTicket}
 					onMoveToColumn={onMoveToColumn}
+					onDuplicateTicket={onDuplicateTicket}
 					onDeleteTicket={onDeleteTicket}
 				/>
 			</div>

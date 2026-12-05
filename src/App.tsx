@@ -14,6 +14,7 @@ import {
 	deleteColumn,
 	deleteProject,
 	deleteTicket,
+	duplicateTicket,
 	moveTicket,
 	renameColumn,
 	renameProject,
@@ -260,6 +261,9 @@ export function App() {
 						}
 						onDeleteTicket={(projectId, columnId, ticketId) =>
 							updateWorkspace((prev) => deleteTicket(prev, projectId, columnId, ticketId))
+						}
+						onDuplicateTicket={(projectId, columnId, ticketId) =>
+							updateWorkspace((prev) => duplicateTicket(prev, projectId, columnId, ticketId))
 						}
 						onMoveTicket={(projectId, sourceColumnId, ticketId, targetColumnId, targetIndex) =>
 							updateWorkspace((prev) =>

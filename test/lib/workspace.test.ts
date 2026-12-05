@@ -13,6 +13,7 @@ import {
 	deleteColumn,
 	deleteProject,
 	deleteTicket,
+	duplicateTicket,
 	getProjectLabels,
 	isSafeHttpUrl,
 	moveTicket,
@@ -401,5 +402,45 @@ describe('workspace mutations', () => {
 				JSON.stringify({ ...ws, icon: { mimeType: 'image/webp', data: 'not valid base64!' } }),
 			),
 		).toThrow(/base64/i)
+	})
+
+	it('duplicates a ticket immediately after the original with fresh IDs', () => {
+		const source = makeTicket({
+			id: 'orig-ticket',
+			title: 'Launch checklist',
+			description: 'Verify build',
+			importance: 'high',
+			labels: ['release'],
+			dueDate: '2026-12-20',
+			estimate: 3,
+			subtasks: [{ id: 'sub-1', title: 'QA', completed: false }],
+			links: [{ id: 'lnk-1', label: 'PR', url: 'https://github.com/Salint/forge' }],
+			notes: [{ id: 'note-1', body: 'Ready', createdAt: '2026-12-01T00:00:00.000Z' }],
+		})
+		const trailing = makeTicket({ id: 'trailing-ticket', title: 'Next' })
+		const ws = makeWorkspace({
+			projects: [
+				makeProject({
+					id: 'p1',
+					columns: [makeColumn({ id: 'c1', tickets: [source, trailing] })],
+				}),
+			],
+		})
+
+		const next = duplicateTicket(ws, 'p1', 'c1', 'orig-ticket')
+		const tickets = next.projects[0].columns[0].tickets
+		expect(tickets).toHaveLength(3)
+		expect(tickets[0].id).toBe('orig-ticket')
+		expect(tickets[1].title).toBe('Launch checklist (copy)')
+		expect(tickets[1].id).not.toBe('orig-ticket')
+		expect(tickets[1].subtasks[0].id).not.toBe('sub-1')
+		expect(tickets[1].links[0].id).not.toBe('lnk-1')
+		expect(tickets[1].notes[0].id).not.toBe('note-1')
+		expect(tickets[1].importance).toBe('high')
+		expect(tickets[1].labels).toEqual(['release'])
+		expect(tickets[2].id).toBe('trailing-ticket')
+
+		// Missing ticket is a referential no-op
+		expect(duplicateTicket(ws, 'p1', 'c1', 'missing')).toBe(ws)
 	})
 })

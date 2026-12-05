@@ -35,6 +35,7 @@ describe('TicketDetailsSidebar', () => {
 		]
 		const onUpdateTicket = vi.fn()
 		const onMoveToColumn = vi.fn()
+		const onDuplicateTicket = vi.fn()
 		const onDeleteTicket = vi.fn()
 
 		render(
@@ -45,6 +46,7 @@ describe('TicketDetailsSidebar', () => {
 				projectLabels={['bug', 'ui', 'backend']}
 				onUpdateTicket={onUpdateTicket}
 				onMoveToColumn={onMoveToColumn}
+				onDuplicateTicket={onDuplicateTicket}
 				onDeleteTicket={onDeleteTicket}
 			/>,
 		)
@@ -105,6 +107,11 @@ describe('TicketDetailsSidebar', () => {
 		// Copy ID
 		await user.click(screen.getByRole('button', { name: 'abcdef12' }))
 		expect(writeText).toHaveBeenCalledWith(ticket.id)
+
+		// Duplicate ticket
+		await user.click(screen.getByRole('button', { name: 'Duplicate ticket' }))
+		expect(onDuplicateTicket).toHaveBeenCalledTimes(1)
+		expect(screen.getByText('Duplicated')).toBeInTheDocument()
 
 		// 2-step delete confirmation
 		await user.click(screen.getByRole('button', { name: 'Delete ticket' }))
